@@ -1,0 +1,30 @@
+body {
+  margin: 0;
+  background-color: #121212;
+  color: white;
+  font-family: sans-serif;
+}
+
+.pagina-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100vh;
+}
+
+/* O Cenário delimitado (estilo mapa/arena) */
+.cenario {
+  position: relative;
+  background-color: #2e4a32; /* Um tom verde simulando grama/terreno */
+  border: 4px solid #8b5a2b; /* Borda de madeira simulando os limites */
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
+}
+
+.personagem {
+  position: absolute;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
