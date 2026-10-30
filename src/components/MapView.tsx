@@ -23,15 +23,33 @@ const niveis: Record<number, {
     imagemFundo: "/mapas/fase1_floresta.png",
     larguraCenario: 1024,
     alturaCenario: 1024,
-    posicaoInicial: { x: 100, y: 350 },
+    posicaoInicial: { x: 50, y: 380 },
     caminhosPermitidos: [
-      { xMin: 115, xMax: 129, yMin: 250, yMax: 781 },
-      { xMin: 117, xMax: 974, yMin: 245, yMax: 260 },
-      { xMin: 961, xMax: 974, yMin: 256, yMax: 500 },
+      // Caminho do inicio
+      { xMin: 45, xMax: 320, yMin: 394, yMax: 404 },
+      // caminho vertical do inicio
+      { xMin: 115, xMax: 125, yMin: 250, yMax: 775 },
+      // caminho vertical que começa no fim do caminho do inicio
+      { xMin: 312, xMax: 320, yMin: 402, yMax: 557 },
+      // caminho de cima horizontal
+      { xMin: 115, xMax: 970, yMin: 240, yMax: 250 },
+      // caminho do meio horizontal
+      { xMin: 118, xMax: 839, yMin: 545, yMax: 557 },
+      // caminho do meio vertical
+      { xMin: 588, xMax: 596, yMin: 246, yMax: 775 },
+      // caminho do fim horizontal 
+      { xMin: 121, xMax: 950, yMin: 766, yMax: 779 },
+      // caminho do fim vertical de cima
+      { xMin: 964, xMax: 977, yMin: 246, yMax: 495 },
+
+      { xMin: 978, xMax: 995, yMin: 493, yMax: 636 },
+      { xMin: 834, xMax: 1002, yMin: 634, yMax: 644 },
+      { xMin: 827, xMax: 844, yMin: 547, yMax: 651 },
+
     ],
     gatilhos: [
       { xMin: 500, xMax: 550, yMin: 120, yMax: 140, tipo: 'luta', mensagem: 'Um Lobo Selvagem apareceu!' },
-      { xMin: 964, xMax: 1029, yMin: 431, yMax: 512 , tipo: 'proxima_fase' },
+      { xMin: 969, xMax: 1020, yMin: 434, yMax: 506, tipo: 'proxima_fase' },
     ],
   },
   2: {
@@ -39,12 +57,12 @@ const niveis: Record<number, {
     imagemFundo: "/mapas/fase2_inverno.png",
     larguraCenario: 1024,
     alturaCenario: 1024,
-    posicaoInicial: { x: 100, y: 500 },
+    posicaoInicial: { x: 160, y: 500 },
     caminhosPermitidos: [
-      { xMin: 50, xMax: 950, yMin: 120, yMax: 140 },
+      { xMin: 164, xMax: 210, yMin: 514, yMax: 532 },
     ],
     gatilhos: [
-      { xMin: 50, xMax: 80, yMin: 120, yMax: 140, tipo: 'fase_anterior' },
+      { xMin: 52, xMax: 174, yMin: 511, yMax: 546 , tipo: 'fase_anterior' },
       { xMin: 700, xMax: 750, yMin: 120, yMax: 140, tipo: 'historia', mensagem: 'Você encontrou uma antiga inscrição na neve...' },
       { xMin: 900, xMax: 950, yMin: 120, yMax: 140, tipo: 'proxima_fase' },
     ],
@@ -84,23 +102,28 @@ export default function MapView() {
   const [nivelAtual, setNivelAtual] = useState<number>(1);
   const dadosNivel = niveis[nivelAtual];
 
+  const [historicoPosicoes, setHistoricoPosicoes] = useState<Record<number, { x: number; y: number }>>({});
+  
   const [pos, setPos] = useState(dadosNivel.posicaoInicial);
   const [direcao, setDirecao] = useState(0);
   const [frame, setFrame] = useState(0);
   const [aAndar, setAAndar] = useState(false);
   
-  const [mostrarDebug, setMostrarDebug] = useState(true);
+  const [mostrarDebug, setMostrarDebug] = useState(false);
   const [mostrarGrade, setMostrarGrade] = useState(false);
 
   const [primeiroClique, setPrimeiroClique] = useState<{ x: number; y: number } | null>(null);
   const [mouseAtual, setMouseAtual] = useState<{ x: number; y: number } | null>(null);
 
-  const [escala, setEscala] = useState<number>(1);
+  const [tamanhoJanela, setTamanhoJanela] = useState({ largura: window.innerWidth, altura: window.innerHeight });
   const containerRef = useRef<HTMLDivElement>(null);
   const telaCompletaRef = useRef<HTMLDivElement>(null);
 
   const larguraFrame = 32;
   const alturaFrame = 32;
+  
+  // Aumentado para aproximar bem a câmera do personagem (ajuste se quiser mais perto ou mais longe)
+  const fatorZoom = 3.5;
 
   const alternarTelaCheia = () => {
     if (!document.fullscreenElement) {
@@ -113,23 +136,21 @@ export default function MapView() {
   };
 
   useEffect(() => {
-    const atualizarEscala = () => {
-      const larguraDisponivel = window.innerWidth * 0.95;
-      const alturaDisponivel = (window.innerHeight - 70) * 0.95;
-
-      const escalaX = larguraDisponivel / dadosNivel.larguraCenario;
-      const escalaY = alturaDisponivel / dadosNivel.alturaCenario;
-
-      setEscala(Math.min(escalaX, escalaY));
+    const atualizarTamanho = () => {
+      setTamanhoJanela({ largura: window.innerWidth, altura: window.innerHeight });
     };
 
-    atualizarEscala();
-    window.addEventListener('resize', atualizarEscala);
-    return () => window.removeEventListener('resize', atualizarEscala);
-  }, [nivelAtual, dadosNivel]);
+    window.addEventListener('resize', atualizarTamanho);
+    return () => window.removeEventListener('resize', atualizarTamanho);
+  }, []);
 
-  useEffect(() => {
-    setPos(niveis[nivelAtual].posicaoInicial);
+useEffect(() => {
+    // Se já passou por essa fase antes, usa a posição salva no histórico. Senão, usa a inicial.
+    if (historicoPosicoes[nivelAtual]) {
+      setPos(historicoPosicoes[nivelAtual]);
+    } else {
+      setPos(niveis[nivelAtual].posicaoInicial);
+    }
     setPrimeiroClique(null);
     setMouseAtual(null);
   }, [nivelAtual]);
@@ -146,7 +167,6 @@ export default function MapView() {
         setMostrarGrade(prev => !prev);
         return;
       }
-      // Pressionar ESC cancela a seleção do retângulo azul atual
       if (e.key === 'Escape') {
         setPrimeiroClique(null);
         setMouseAtual(null);
@@ -207,8 +227,12 @@ export default function MapView() {
               } else if (gatilhoAtivado.tipo === 'historia') {
                 alert(`📖 EVENTO DE HISTÓRIA:\n${gatilhoAtivado.mensagem || 'Algo importante aconteceu...'}`);
               } else if (gatilhoAtivado.tipo === 'proxima_fase') {
+
                 if (niveis[nivelAtual + 1]) {
                   alert('🎉 Parabéns! Avançando para a próxima fase.');
+
+                  setHistoricoPosicoes(prev => ({ ...prev, [nivelAtual]: { x: finalX, y: finalY } }));
+
                   setNivelAtual((prev) => prev + 1);
                 } else {
                   alert('🏆 Você completou todas as fases do jogo!');
@@ -217,6 +241,7 @@ export default function MapView() {
               } else if (gatilhoAtivado.tipo === 'fase_anterior') {
                 if (niveis[nivelAtual - 1]) {
                   alert('🔙 Retornando para a fase anterior.');
+                  setHistoricoPosicoes(prev => ({ ...prev, [nivelAtual]: { x: finalX, y: finalY } }));
                   setNivelAtual((prev) => prev - 1);
                 }
                 return prevPos;
@@ -239,12 +264,26 @@ export default function MapView() {
     };
   }, [direcao, nivelAtual]);
 
+  const escalaDebug = Math.min(
+    (tamanhoJanela.largura * 0.95) / dadosNivel.larguraCenario,
+    (tamanhoJanela.altura * 0.85) / dadosNivel.alturaCenario
+  );
+
   const obterCoordenadasReais = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!containerRef.current) return { x: 0, y: 0 };
     const rect = containerRef.current.getBoundingClientRect();
-    const x = Math.round((e.clientX - rect.left) / escala);
-    const y = Math.round((e.clientY - rect.top) / escala);
-    return { x, y };
+    
+    if (mostrarDebug) {
+      const x = Math.round((e.clientX - rect.left) / escalaDebug);
+      const y = Math.round((e.clientY - rect.top) / escalaDebug);
+      return { x, y };
+    } else {
+      const centroTelaX = tamanhoJanela.largura / 2;
+      const centroTelaY = tamanhoJanela.altura / 2;
+      const x = Math.round((e.clientX - centroTelaX) / fatorZoom + (pos.x + larguraFrame / 2));
+      const y = Math.round((e.clientY - centroTelaY) / fatorZoom + (pos.y + alturaFrame / 2));
+      return { x, y };
+    }
   };
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -277,100 +316,135 @@ export default function MapView() {
   const peX = pos.x + larguraFrame / 2;
   const peY = pos.y + alturaFrame - 10;
 
+  let estiloCenario: React.CSSProperties = {};
+
+  if (mostrarDebug) {
+    estiloCenario = {
+      position: 'absolute',
+      top: '50%',
+      left: '50%',
+      width: `${dadosNivel.larguraCenario}px`,
+      height: `${dadosNivel.alturaCenario}px`,
+      backgroundImage: `url(${dadosNivel.imagemFundo})`,
+      backgroundSize: '100% 100%',
+      backgroundColor: '#222',
+      cursor: 'crosshair',
+      transform: `translate(-50%, -50%) scale(${escalaDebug})`,
+      transformOrigin: 'center center'
+    };
+  } else {
+    const centroX = tamanhoJanela.largura / 2;
+    const centroY = tamanhoJanela.altura / 2;
+
+    let transX = centroX - (pos.x + larguraFrame / 2) * fatorZoom;
+    let transY = centroY - (pos.y + alturaFrame / 2) * fatorZoom;
+
+    const minTransX = tamanhoJanela.largura - dadosNivel.larguraCenario * fatorZoom;
+    const minTransY = tamanhoJanela.altura - dadosNivel.alturaCenario * fatorZoom;
+
+    transX = Math.min(0, Math.max(minTransX, transX));
+    transY = Math.min(0, Math.max(minTransY, transY));
+
+    estiloCenario = {
+      position: 'absolute',
+      top: 0,
+      left: 0,
+      width: `${dadosNivel.larguraCenario}px`,
+      height: `${dadosNivel.alturaCenario}px`,
+      backgroundImage: `url(${dadosNivel.imagemFundo})`,
+      backgroundSize: '100% 100%',
+      backgroundColor: '#222',
+      cursor: 'crosshair',
+      transform: `translate(${transX}px, ${transY}px) scale(${fatorZoom})`,
+      transformOrigin: 'top left',
+      transition: 'transform 0.05s linear'
+    };
+  }
+
   return (
     <div 
       ref={telaCompletaRef}
       className="map-view" 
       style={{ 
-        display: 'flex', 
-        flexDirection: 'column', 
-        alignItems: 'center', 
-        justifyContent: 'center',
+        position: 'fixed',
+        top: 0,
+        left: 0,
         width: '100vw', 
         height: '100vh', 
         overflow: 'hidden',
-        backgroundColor: '#111',
+        backgroundColor: '#000',
+        margin: 0,
+        padding: 0,
         boxSizing: 'border-box'
       }}
     >
-      
-      {/* Barra superior com seletores e botão de cancelar marcação (quando ativo) */}
-      <div style={{ marginBottom: '8px', display: 'flex', gap: '10px', alignItems: 'center', zIndex: 30, flexWrap: 'wrap', justifyContent: 'center' }}>
-        <span style={{ color: '#fff', fontWeight: 'bold' }}>{dadosNivel.nome}</span>
-        <button onClick={() => setNivelAtual(1)} disabled={nivelAtual === 1}>Fase 1</button>
-        <button onClick={() => setNivelAtual(2)} disabled={nivelAtual === 2}>Fase 2</button>
-        <button onClick={() => setNivelAtual(3)} disabled={nivelAtual === 3}>Fase 3</button>
+      <button
+        onClick={alternarTelaCheia}
+        title="Tela Cheia"
+        style={{
+          position: 'absolute',
+          top: '15px',
+          right: '15px',
+          backgroundColor: 'rgba(0, 0, 0, 0.6)',
+          border: '1px solid rgba(255, 255, 255, 0.4)',
+          borderRadius: '6px',
+          width: '38px',
+          height: '38px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          cursor: 'pointer',
+          zIndex: 100,
+          transition: 'background 0.2s'
+        }}
+        onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'rgba(0, 0, 0, 0.9)'}
+        onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'rgba(0, 0, 0, 0.6)'}
+      >
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ffffff" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+          <polyline points="15 3 21 3 21 9"></polyline>
+          <polyline points="9 21 3 21 3 15"></polyline>
+          <line x1="21" y1="3" x2="14" y2="10"></line>
+          <line x1="3" y1="21" x2="10" y2="14"></line>
+        </svg>
+      </button>
 
+      <div style={{ 
+        position: 'absolute', 
+        top: '15px', 
+        left: '50%', 
+        transform: 'translateX(-50%)', 
+        display: 'flex', 
+        gap: '8px', 
+        alignItems: 'center', 
+        zIndex: 90, 
+        backgroundColor: 'rgba(0,0,0,0.6)', 
+        padding: '6px 12px', 
+        borderRadius: '8px',
+        backdropFilter: 'blur(4px)'
+      }}>
+        <span style={{ color: '#fff', fontSize: '13px', fontWeight: 'bold' }}>{dadosNivel.nome}</span>
+      
         {primeiroClique && (
           <button 
             onClick={() => {
               setPrimeiroClique(null);
               setMouseAtual(null);
             }}
-            style={{ backgroundColor: '#c53030', color: '#fff', border: 'none', padding: '4px 10px', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}
+            style={{ backgroundColor: '#c53030', color: '#fff', border: 'none', padding: '4px 8px', borderRadius: '4px', cursor: 'pointer', fontSize: '12px', fontWeight: 'bold' }}
           >
-            ✖ Cancelar Marcação
+            ✖ Cancelar
           </button>
         )}
       </div>
 
-      <div style={{
-        width: `${dadosNivel.larguraCenario * escala}px`,
-        height: `${dadosNivel.alturaCenario * escala}px`,
-        position: 'relative'
-      }}>
+      <div style={{ width: '100vw', height: '100vh', position: 'absolute', top: 0, left: 0, overflow: 'hidden' }}>
         <div 
           ref={containerRef}
           className="cenario" 
           onClick={handleCenarioClick}
           onMouseMove={handleMouseMove}
-          style={{ 
-            position: 'absolute',
-            top: 0,
-            left: 0,
-            width: `${dadosNivel.larguraCenario}px`, 
-            height: `${dadosNivel.alturaCenario}px`, 
-            backgroundImage: `url(${dadosNivel.imagemFundo})`,
-            backgroundSize: '100% 100%',
-            backgroundColor: '#222',
-            cursor: 'crosshair',
-            transform: `scale(${escala})`,
-            transformOrigin: 'top left'
-          }}
+          style={estiloCenario}
         >
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              alternarTelaCheia();
-            }}
-            title="Tela Cheia"
-            style={{
-              position: 'absolute',
-              top: '15px',
-              right: '15px',
-              backgroundColor: 'rgba(0, 0, 0, 0.5)',
-              border: '1px solid rgba(255, 255, 255, 0.4)',
-              borderRadius: '6px',
-              width: '38px',
-              height: '38px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              cursor: 'pointer',
-              zIndex: 50,
-              transition: 'background 0.2s'
-            }}
-            onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'rgba(0, 0, 0, 0.8)'}
-            onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'rgba(0, 0, 0, 0.5)'}
-          >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ffffff" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-              <polyline points="15 3 21 3 21 9"></polyline>
-              <polyline points="9 21 3 21 3 15"></polyline>
-              <line x1="21" y1="3" x2="14" y2="10"></line>
-              <line x1="3" y1="21" x2="10" y2="14"></line>
-            </svg>
-          </button>
-
           {mostrarDebug && dadosNivel.caminhosPermitidos.map((ret, index) => (
             <div
               key={index}
@@ -527,9 +601,7 @@ export default function MapView() {
         </div>
       </div>
       
-      <p style={{color: '#aaa', fontSize: '12px', textAlign: 'center', margin: '5px 0', zIndex: 30}}>
-        <b>'D'</b>: Debug | <b>'G'</b>: Grade X,Y | <b>ESC</b> ou botão <b>Cancelar</b> para limpar a seleção atual.
-      </p>
+      
     </div>
   );
 }
