@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { buscarDialogoDaApi, type Fala } from '../services/dialogosService';
 import CaixaDiario from './CaixaDiario';
 import TelaBatalha from './TelaBatalha';
+import MenuLateral from './MenuLateral';
 
 interface Gatilho {
   xMin: number;
@@ -110,7 +111,7 @@ function estaNoCaminho(
   );
 }
 
-export default function MapView() {
+export default function MapView({ onLogout }: { onLogout?: () => void }) {
   const [nivelAtual, setNivelAtual] = useState<number>(1);
   const dadosNivel = niveis[nivelAtual];
 
@@ -435,6 +436,16 @@ export default function MapView() {
         boxSizing: 'border-box'
       }}
     >
+      {/* 🍔 MENU LATERAL HAMBÚRGUER */}
+      <MenuLateral onLogout={() => {
+        if (onLogout) {
+          onLogout();
+        } else {
+          window.location.reload();
+        }
+      }} />
+
+      {/* Botão de Tela Cheia */}
       <button
         onClick={alternarTelaCheia}
         title="Tela Cheia"

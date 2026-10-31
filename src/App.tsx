@@ -1,92 +1,31 @@
-import { useState } from "react";
-
-import MapView from "./components/MapView";
-import CombatView from "./components/CombatView";
-import Inventory from "./components/Inventory";
-
-import { LoginPage } from "./pages/LoginPage";
-import "./App.css";
+import React, { useState } from 'react';
+import TelaLogin from './components/TelaLogin';
+import TelaCadastro from './components/TelaCadastro';
+import MapView from './components/MapView';
 
 export default function App() {
-  const token = localStorage.getItem("access_token");
-
-  const [currentScreen, setCurrentScreen] = useState<
-    "map" | "combat" | "inventory"
-  >("map");
-
-  const [isLogged, setIsLogged] = useState(
-    !!token,
+  const [autenticado, setAutenticado] = useState<boolean>(
+    Boolean(localStorage.getItem('access_token'))
   );
+  const [tela, setTela] = useState<'login' | 'cadastro'>('login');
 
-  if (!isLogged) {
+  if (!autenticado) {
+    if (tela === 'cadastro') {
+      return (
+        <TelaCadastro
+          onIrParaLogin={() => setTela('login')}
+          onCadastroSucesso={() => setTela('login')}
+        />
+      );
+    }
+
     return (
-      <LoginPage
-        onLoginSuccess={() => {
-          setIsLogged(true);
-        }}
+      <TelaLogin
+        onIrParaCadastro={() => setTela('cadastro')}
+        onLoginSucesso={() => setAutenticado(true)}
       />
     );
   }
 
-  return (
-    <div className="game-container">
-      <header className="game-header">
-        <h2>Crônicas de Aethelgard</h2>
-
-        <nav>
-          <button
-            onClick={() =>
-              setCurrentScreen("map")
-            }
-          >
-            Explorar Mapa
-          </button>
-
-          <button
-            onClick={() =>
-              setCurrentScreen(
-                "inventory",
-              )
-            }
-          >
-            Inventário
-          </button>
-
-          <button
-            onClick={() =>
-              setCurrentScreen("combat")
-            }
-          >
-            Simular Combate
-          </button>
-
-          <button
-            onClick={() => {
-              localStorage.removeItem(
-                "access_token",
-              );
-
-              setIsLogged(false);
-            }}
-          >
-            Sair
-          </button>
-        </nav>
-      </header>
-
-      <main className="game-main">
-        {currentScreen === "map" && (
-          <MapView />
-        )}
-
-        {currentScreen === "inventory" && (
-          <Inventory />
-        )}
-
-        {currentScreen === "combat" && (
-          <CombatView />
-        )}
-      </main>
-    </div>
-  );
+  return <MapView />;
 }
