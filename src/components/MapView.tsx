@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { buscarDialogoDaApi, type Fala } from '../services/dialogosService';
+import CaixaDiario from './CaixaDiario';
 
 interface Gatilho {
   xMin: number;
@@ -7,6 +9,7 @@ interface Gatilho {
   yMax: number;
   tipo: 'luta' | 'historia' | 'proxima_fase' | 'fase_anterior';
   mensagem?: string;
+  idDialogo?: string;
 }
 
 const niveis: Record<number, {
@@ -49,6 +52,13 @@ const niveis: Record<number, {
     ],
     gatilhos: [
       { xMin: 500, xMax: 550, yMin: 120, yMax: 140, tipo: 'luta', mensagem: 'Um Lobo Selvagem apareceu!' },
+      { xMin: 292, xMax: 295, yMin: 398, yMax: 399, tipo: 'historia', idDialogo: 'conversa_elfa' },
+     { 
+        xMin: 700, xMax: 750, 
+        yMin: 540, yMax: 560, 
+        tipo: 'historia', 
+        idDialogo: 'conversa_anao' // 👈 ID único do Anão
+      },
       { xMin: 969, xMax: 1020, yMin: 434, yMax: 506, tipo: 'proxima_fase' },
     ],
   },
@@ -104,6 +114,12 @@ export default function MapView() {
 
   const [historicoPosicoes, setHistoricoPosicoes] = useState<Record<number, { x: number; y: number }>>({});
   
+  const [sequenciaFalas, setSequenciaFalas] = useState<Fala[]>([]);
+  const [indiceFala, setIndiceFala] = useState(0);
+  const [carregandoDialogo, setCarregandoDialogo] = useState(false);
+
+  const [ultimoGatilhoAtivado, setUltimoGatilhoAtivado] = useState<Gatilho | null>(null);
+
   const [pos, setPos] = useState(dadosNivel.posicaoInicial);
   const [direcao, setDirecao] = useState(0);
   const [frame, setFrame] = useState(0);
@@ -144,7 +160,7 @@ export default function MapView() {
     return () => window.removeEventListener('resize', atualizarTamanho);
   }, []);
 
-useEffect(() => {
+  useEffect(() => {
     // Se já passou por essa fase antes, usa a posição salva no histórico. Senão, usa a inicial.
     if (historicoPosicoes[nivelAtual]) {
       setPos(historicoPosicoes[nivelAtual]);
@@ -159,6 +175,7 @@ useEffect(() => {
     const teclasPressionadas: { [key: string]: boolean } = {};
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (sequenciaFalas.length > 0) return;
       if (e.key === 'd' || e.key === 'D') {
         setMostrarDebug(prev => !prev);
         return;
@@ -177,6 +194,7 @@ useEffect(() => {
     };
 
     const handleKeyUp = (e: KeyboardEvent) => {
+      if (sequenciaFalas.length > 0) return;
       teclasPressionadas[e.key] = false;
       if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].some(k => teclasPressionadas[k])) {
         setAAndar(false);
@@ -222,10 +240,32 @@ useEffect(() => {
             );
 
             if (gatilhoAtivado) {
+              if (ultimoGatilhoAtivado === gatilhoAtivado) {
+              setFrame((prev) => (prev + 1) % 8);
+              return { x: finalX, y: finalY };
+              }
               if (gatilhoAtivado.tipo === 'luta') {
                 alert(`⚠️ ENCONTRO DE BATALHA!\n${gatilhoAtivado.mensagem || 'Inimigo à vista!'}`);
               } else if (gatilhoAtivado.tipo === 'historia') {
-                alert(`📖 EVENTO DE HISTÓRIA:\n${gatilhoAtivado.mensagem || 'Algo importante aconteceu...'}`);
+               
+                if (gatilhoAtivado.idDialogo) {
+                  if (carregandoDialogo) return prevPos;
+
+                  setCarregandoDialogo(true);
+                  setUltimoGatilhoAtivado(gatilhoAtivado);
+
+                  // Exemplo: definimos uma chave de identificação para o gatilho (você pode colocar 'chave' na interface do Gatilho se quiser)
+                  const chaveGatilho = nivelAtual === 1 ? 'luka_inicial' : 'inscricao_neve';
+
+                  // Chamada simulando a API
+                  buscarDialogoDaApi(nivelAtual, gatilhoAtivado.idDialogo).then((falas) => {
+                    setSequenciaFalas(falas);
+                    setIndiceFala(0);
+                    setCarregandoDialogo(false);
+                  });
+
+                  return prevPos;
+                }
               } else if (gatilhoAtivado.tipo === 'proxima_fase') {
 
                 if (niveis[nivelAtual + 1]) {
@@ -246,6 +286,8 @@ useEffect(() => {
                 }
                 return prevPos;
               }
+            } else {
+              setUltimoGatilhoAtivado(null);
             }
 
             setFrame((prev) => (prev + 1) % 8);
@@ -262,7 +304,7 @@ useEffect(() => {
       window.removeEventListener('keyup', handleKeyUp);
       clearInterval(intervalo);
     };
-  }, [direcao, nivelAtual]);
+  }, [direcao, nivelAtual, sequenciaFalas])
 
   const escalaDebug = Math.min(
     (tamanhoJanela.largura * 0.95) / dadosNivel.larguraCenario,
@@ -330,7 +372,10 @@ useEffect(() => {
       backgroundColor: '#222',
       cursor: 'crosshair',
       transform: `translate(-50%, -50%) scale(${escalaDebug})`,
-      transformOrigin: 'center center'
+      transformOrigin: 'center center',
+      transition: 'transform 0.05s linear, filter 0.3s ease',
+
+      filter: sequenciaFalas.length > 0 ? 'blur(6px) brightness(0.6)' : 'none',
     };
   } else {
     const centroX = tamanhoJanela.largura / 2;
@@ -436,7 +481,19 @@ useEffect(() => {
           </button>
         )}
       </div>
-
+        {sequenciaFalas.length > 0 && (
+          <CaixaDiario
+            falas={sequenciaFalas}
+            indiceAtual={indiceFala}
+            onAvancar={() => {
+              if (indiceFala + 1 < sequenciaFalas.length) {
+                setIndiceFala((prev) => prev + 1);
+              } else {
+                setSequenciaFalas([]); // Fecha a caixa quando o diálogo terminar
+              }
+            }}
+          />
+        )}
       <div style={{ width: '100vw', height: '100vh', position: 'absolute', top: 0, left: 0, overflow: 'hidden' }}>
         <div 
           ref={containerRef}
@@ -591,7 +648,7 @@ useEffect(() => {
               top: `${pos.y}px`,
               width: `${larguraFrame}px`,
               height: `${alturaFrame}px`,
-              backgroundImage: `url('/Knight.png')`,
+              backgroundImage: `url('avatar/mapa/Knight.png')`,
               backgroundPosition: `-${aAndar ? frame * larguraFrame : 0}px -${direcao * alturaFrame}px`,
               backgroundSize: `${larguraFrame * 8}px ${alturaFrame * 4}px`,
               zIndex: 20,
