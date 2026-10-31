@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { buscarDialogoDaApi, type Fala } from '../services/dialogosService';
 import CaixaDiario from './CaixaDiario';
+import TelaBatalha from './TelaBatalha';
 
 interface Gatilho {
   xMin: number;
@@ -10,6 +11,7 @@ interface Gatilho {
   tipo: 'luta' | 'historia' | 'proxima_fase' | 'fase_anterior';
   mensagem?: string;
   idDialogo?: string;
+  inimigo?: string;
 }
 
 const niveis: Record<number, {
@@ -51,7 +53,7 @@ const niveis: Record<number, {
 
     ],
     gatilhos: [
-      { xMin: 500, xMax: 550, yMin: 120, yMax: 140, tipo: 'luta', mensagem: 'Um Lobo Selvagem apareceu!' },
+      {  xMin: 286, xMax: 371, yMin: 236, yMax: 248, tipo: 'luta', inimigo: 'lobo' },
       { xMin: 292, xMax: 295, yMin: 398, yMax: 399, tipo: 'historia', idDialogo: 'conversa_elfa' },
      { 
         xMin: 700, xMax: 750, 
@@ -114,9 +116,19 @@ export default function MapView() {
 
   const [historicoPosicoes, setHistoricoPosicoes] = useState<Record<number, { x: number; y: number }>>({});
   
+  // Guarda os índices dos gatilhos concluídos por fase (ex: { 1: [0, 2] })
+  const [gatilhosConcluidosPorFase, setGatilhosConcluidosPorFase] = useState<Record<number, number[]>>({});
+  
   const [sequenciaFalas, setSequenciaFalas] = useState<Fala[]>([]);
   const [indiceFala, setIndiceFala] = useState(0);
   const [carregandoDialogo, setCarregandoDialogo] = useState(false);
+
+  // Controla se a tela de batalha está visível
+  const [emBatalha, setEmBatalha] = useState<boolean>(false);
+  // Guarda qual inimigo vai enfrentar (ex: 'lobo')
+  const [inimigoAtual, setInimigoAtual] = useState<string>('lobo');
+  // Guarda o índice do gatilho de luta atual para podermos removê-lo após a vitória
+  const [indiceGatilhoAtual, setIndiceGatilhoAtual] = useState<number | null>(null);
 
   const [ultimoGatilhoAtivado, setUltimoGatilhoAtivado] = useState<Gatilho | null>(null);
 
@@ -138,7 +150,6 @@ export default function MapView() {
   const larguraFrame = 32;
   const alturaFrame = 32;
   
-  // Aumentado para aproximar bem a câmera do personagem (ajuste se quiser mais perto ou mais longe)
   const fatorZoom = 3.5;
 
   const alternarTelaCheia = () => {
@@ -161,7 +172,6 @@ export default function MapView() {
   }, []);
 
   useEffect(() => {
-    // Se já passou por essa fase antes, usa a posição salva no histórico. Senão, usa a inicial.
     if (historicoPosicoes[nivelAtual]) {
       setPos(historicoPosicoes[nivelAtual]);
     } else {
@@ -235,29 +245,34 @@ export default function MapView() {
             const proximoX = finalX + larguraFrame / 2;
             const proximoY = finalY + alturaFrame - 10;
 
-            const gatilhoAtivado = dadosNivel.gatilhos.find(
-              (g) => proximoX >= g.xMin && proximoX <= g.xMax && proximoY >= g.yMin && proximoY <= g.yMax
+            const concluidosNaFase = gatilhosConcluidosPorFase[nivelAtual] || [];
+
+            // Encontra o gatilho, ignorando os que já foram concluídos
+            const indiceGatilhoAtivado = dadosNivel.gatilhos.findIndex(
+              (g, idx) => !concluidosNaFase.includes(idx) && proximoX >= g.xMin && proximoX <= g.xMax && proximoY >= g.yMin && proximoY <= g.yMax
             );
+
+            const gatilhoAtivado = indiceGatilhoAtivado !== -1 ? dadosNivel.gatilhos[indiceGatilhoAtivado] : undefined;
 
             if (gatilhoAtivado) {
               if (ultimoGatilhoAtivado === gatilhoAtivado) {
-              setFrame((prev) => (prev + 1) % 8);
-              return { x: finalX, y: finalY };
+                setFrame((prev) => (prev + 1) % 8);
+                return { x: finalX, y: finalY };
               }
               if (gatilhoAtivado.tipo === 'luta') {
-                alert(`⚠️ ENCONTRO DE BATALHA!\n${gatilhoAtivado.mensagem || 'Inimigo à vista!'}`);
+                setUltimoGatilhoAtivado(gatilhoAtivado);
+                setInimigoAtual(gatilhoAtivado.inimigo || 'lobo');
+                setIndiceGatilhoAtual(indiceGatilhoAtivado);
+                setEmBatalha(true);
+                
+                return prevPos;
               } else if (gatilhoAtivado.tipo === 'historia') {
-               
                 if (gatilhoAtivado.idDialogo) {
                   if (carregandoDialogo) return prevPos;
 
                   setCarregandoDialogo(true);
                   setUltimoGatilhoAtivado(gatilhoAtivado);
 
-                  // Exemplo: definimos uma chave de identificação para o gatilho (você pode colocar 'chave' na interface do Gatilho se quiser)
-                  const chaveGatilho = nivelAtual === 1 ? 'luka_inicial' : 'inscricao_neve';
-
-                  // Chamada simulando a API
                   buscarDialogoDaApi(nivelAtual, gatilhoAtivado.idDialogo).then((falas) => {
                     setSequenciaFalas(falas);
                     setIndiceFala(0);
@@ -267,12 +282,9 @@ export default function MapView() {
                   return prevPos;
                 }
               } else if (gatilhoAtivado.tipo === 'proxima_fase') {
-
                 if (niveis[nivelAtual + 1]) {
                   alert('🎉 Parabéns! Avançando para a próxima fase.');
-
                   setHistoricoPosicoes(prev => ({ ...prev, [nivelAtual]: { x: finalX, y: finalY } }));
-
                   setNivelAtual((prev) => prev + 1);
                 } else {
                   alert('🏆 Você completou todas as fases do jogo!');
@@ -304,7 +316,7 @@ export default function MapView() {
       window.removeEventListener('keyup', handleKeyUp);
       clearInterval(intervalo);
     };
-  }, [direcao, nivelAtual, sequenciaFalas])
+  }, [direcao, nivelAtual, sequenciaFalas, gatilhosConcluidosPorFase])
 
   const escalaDebug = Math.min(
     (tamanhoJanela.largura * 0.95) / dadosNivel.larguraCenario,
@@ -489,7 +501,7 @@ export default function MapView() {
               if (indiceFala + 1 < sequenciaFalas.length) {
                 setIndiceFala((prev) => prev + 1);
               } else {
-                setSequenciaFalas([]); // Fecha a caixa quando o diálogo terminar
+                setSequenciaFalas([]); 
               }
             }}
           />
@@ -521,6 +533,10 @@ export default function MapView() {
           ))}
 
           {mostrarDebug && dadosNivel.gatilhos.map((gat, index) => {
+            const concluidosNaFase = gatilhosConcluidosPorFase[nivelAtual] || [];
+            // Se já foi concluído, não renderiza no modo debug para sumir da tela
+            if (concluidosNaFase.includes(index)) return null;
+
             let corFundo = 'rgba(255, 165, 0, 0.4)';
             let corBorda = 'orange';
 
@@ -657,8 +673,33 @@ export default function MapView() {
           />
         </div>
       </div>
-      
-      
+
+      {/* ⚔️ TELA DE BATALHA */}
+      {emBatalha && (
+        <TelaBatalha
+          personagemId="uuid-do-personagem-logado"
+          codigoInimigo={inimigoAtual}
+          onFimBatalha={(vitoria) => {
+            setEmBatalha(false);
+            if (vitoria) {
+              // Se venceu, adiciona o índice do gatilho atual à lista de concluídos desta fase
+              if (indiceGatilhoAtual !== null) {
+                setGatilhosConcluidosPorFase((prev) => {
+                  const concluidosAtuais = prev[nivelAtual] || [];
+                  return {
+                    ...prev,
+                    [nivelAtual]: [...concluidosAtuais, indiceGatilhoAtual]
+                  };
+                });
+              }
+              console.log('Jogador venceu e o gatilho foi removido!');
+            } else {
+              console.log('O jogador fugiu ou foi derrotado.');
+            }
+            setIndiceGatilhoAtual(null);
+          }}
+        />
+      )}
     </div>
   );
 }
