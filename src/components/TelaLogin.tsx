@@ -1,5 +1,5 @@
 // src/components/TelaLogin.tsx
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { authService } from '../services/auth.service';
 import type { ApiError } from '../services/api.service';
 
@@ -85,11 +85,11 @@ export default function TelaLogin({ onIrParaCadastro, onLoginSucesso }: TelaLogi
                 }}
             >
                 {/* Cabeçalho da Janela (Apenas "ENTRAR" sem o "✕") */}
-                <div 
-                    style={{ 
-                        borderBottom: '2px solid #54402a', 
-                        paddingBottom: '12px', 
-                        marginBottom: '20px', 
+                <div
+                    style={{
+                        borderBottom: '2px solid #54402a',
+                        paddingBottom: '12px',
+                        marginBottom: '20px',
                         textAlign: 'center',
                     }}
                 >

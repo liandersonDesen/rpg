@@ -1,5 +1,5 @@
 // src/components/TelaSelecaoPersonagem.tsx
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { api } from '../services/api.service';
 import { SPRITES_AVATARES } from '../constants/spritesAvatares';
 import type { avatar } from '../types/avatar';
@@ -36,11 +36,11 @@ function SpritePreview({ codigo }: { codigo: avatar }) {
     const alturaFrame = 32;
     const direcao = 2; // Virado para a direita
 
-      const classeNormalizada = (codigo.toLowerCase() in SPRITES_AVATARES
+    const classeNormalizada = (codigo.toLowerCase() in SPRITES_AVATARES
         ? codigo.toLowerCase()
         : 'guerreiro') as avatar;
-    
-      const spriteSrc = SPRITES_AVATARES[classeNormalizada];
+
+    const spriteSrc = SPRITES_AVATARES[classeNormalizada];
 
     useEffect(() => {
         const interval = setInterval(() => {

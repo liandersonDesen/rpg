@@ -1,5 +1,5 @@
 // src/components/MapView.tsx
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { buscarDialogoDaApi, type Fala } from '../services/dialogosService';
 import CaixaDiario from './CaixaDiario';
 import TelaBatalha from './TelaBatalha';

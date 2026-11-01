@@ -1,5 +1,5 @@
 // src/App.tsx
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import TelaLogin from './components/TelaLogin';
 import TelaCadastro from './components/TelaCadastro';
 import TelaSelecaoPersonagem from './components/TelaSelecaoPersonagem';

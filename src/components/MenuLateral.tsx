@@ -1,5 +1,5 @@
 // src/components/MenuLateral.tsx
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { authService } from '../services/auth.service'; // Ajuste o caminho se necessário
 
 interface MenuLateralProps {
@@ -110,7 +110,7 @@ export default function MenuLateral({ onLogout }: MenuLateralProps) {
 
                     {/* OPÇÕES DO MENU */}
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-                        
+
                         {/* CONFIGURAÇÃO DE SOM */}
                         <div style={{ backgroundColor: '#e8efe8', padding: '12px', borderRadius: '6px', border: '1px solid #b0c0b0' }}>
                             <div style={{ fontWeight: 'bold', fontSize: '14px', marginBottom: '8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>

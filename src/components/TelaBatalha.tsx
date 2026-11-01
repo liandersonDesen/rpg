@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import type { BatalhaResposta, AcaoEscolhida } from '../types/batalha';
 import { mockComecarBatalha, mockJogarTurno } from '../api/mockBatalhaService';
 import { AVATARES_COMBATE } from '../constants/batalhaAvatares';
