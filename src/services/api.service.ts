@@ -10,9 +10,7 @@ function createApiError(
   message: string,
 ): ApiError {
   const error = new Error(message) as ApiError;
-
   error.status = status;
-
   return error;
 }
 
@@ -47,12 +45,16 @@ async function request<T>(
   }
 
   if (!response.ok) {
-    // 🛡️ TRATAMENTO GLOBAL PARA SESSÃO EXPIRADA OU INVÁLIDA (401)
-    if (response.status === 401) {
+    const ehRotaLogin = endpoint.includes('/login') || endpoint.includes('/auth');
+
+    // 🛡️ Se for 401 fora do login, limpa os dados e avisa a aplicação SEM dar reload
+    if (response.status === 401 && !ehRotaLogin) {
       localStorage.removeItem("access_token");
       sessionStorage.removeItem("personagem_id");
       sessionStorage.removeItem("codigo_avatar");
-      window.location.reload(); // Força o reload para voltar direto à tela de login
+      
+      // Dispara um evento global para o App.tsx capturar e mostrar o Toast
+      window.dispatchEvent(new Event("sessao_expirada"));
     }
 
     const detail =
@@ -81,46 +83,24 @@ export const api = {
   get<T>(endpoint: string) {
     return request<T>(endpoint);
   },
-
-  post<T>(
-    endpoint: string,
-    body?: unknown,
-  ) {
+  post<T>(endpoint: string, body?: unknown) {
     return request<T>(endpoint, {
       method: "POST",
-      body:
-        body !== undefined
-          ? JSON.stringify(body)
-          : undefined,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
     });
   },
-
-  put<T>(
-    endpoint: string,
-    body?: unknown,
-  ) {
+  put<T>(endpoint: string, body?: unknown) {
     return request<T>(endpoint, {
       method: "PUT",
-      body:
-        body !== undefined
-          ? JSON.stringify(body)
-          : undefined,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
     });
   },
-
-  patch<T>(
-    endpoint: string,
-    body?: unknown,
-  ) {
+  patch<T>(endpoint: string, body?: unknown) {
     return request<T>(endpoint, {
       method: "PATCH",
-      body:
-        body !== undefined
-          ? JSON.stringify(body)
-          : undefined,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
     });
   },
-
   delete<T>(endpoint: string) {
     return request<T>(endpoint, {
       method: "DELETE",
