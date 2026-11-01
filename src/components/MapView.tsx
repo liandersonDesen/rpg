@@ -1,8 +1,11 @@
+// src/components/MapView.tsx
 import React, { useState, useEffect, useRef } from 'react';
 import { buscarDialogoDaApi, type Fala } from '../services/dialogosService';
 import CaixaDiario from './CaixaDiario';
 import TelaBatalha from './TelaBatalha';
 import MenuLateral from './MenuLateral';
+import type { avatar } from '../types/avatar';
+import { SPRITES_AVATARES } from '../constants/spritesAvatares';
 
 interface Gatilho {
   xMin: number;
@@ -31,37 +34,22 @@ const niveis: Record<number, {
     alturaCenario: 1024,
     posicaoInicial: { x: 50, y: 380 },
     caminhosPermitidos: [
-      // Caminho do inicio
       { xMin: 45, xMax: 320, yMin: 394, yMax: 404 },
-      // caminho vertical do inicio
       { xMin: 115, xMax: 125, yMin: 250, yMax: 775 },
-      // caminho vertical que começa no fim do caminho do inicio
       { xMin: 312, xMax: 320, yMin: 402, yMax: 557 },
-      // caminho de cima horizontal
       { xMin: 115, xMax: 970, yMin: 240, yMax: 250 },
-      // caminho do meio horizontal
       { xMin: 118, xMax: 839, yMin: 545, yMax: 557 },
-      // caminho do meio vertical
       { xMin: 588, xMax: 596, yMin: 246, yMax: 775 },
-      // caminho do fim horizontal 
       { xMin: 121, xMax: 950, yMin: 766, yMax: 779 },
-      // caminho do fim vertical de cima
       { xMin: 964, xMax: 977, yMin: 246, yMax: 495 },
-
       { xMin: 978, xMax: 995, yMin: 493, yMax: 636 },
       { xMin: 834, xMax: 1002, yMin: 634, yMax: 644 },
       { xMin: 827, xMax: 844, yMin: 547, yMax: 651 },
-
     ],
     gatilhos: [
-      {  xMin: 286, xMax: 371, yMin: 236, yMax: 248, tipo: 'luta', inimigo: 'lobo' },
+      { xMin: 286, xMax: 371, yMin: 236, yMax: 248, tipo: 'luta', inimigo: 'lobo' },
       { xMin: 292, xMax: 295, yMin: 398, yMax: 399, tipo: 'historia', idDialogo: 'conversa_elfa' },
-     { 
-        xMin: 700, xMax: 750, 
-        yMin: 540, yMax: 560, 
-        tipo: 'historia', 
-        idDialogo: 'conversa_anao' // 👈 ID único do Anão
-      },
+      { xMin: 700, xMax: 750, yMin: 540, yMax: 560, tipo: 'historia', idDialogo: 'conversa_anao' },
       { xMin: 969, xMax: 1020, yMin: 434, yMax: 506, tipo: 'proxima_fase' },
     ],
   },
@@ -75,7 +63,7 @@ const niveis: Record<number, {
       { xMin: 164, xMax: 210, yMin: 514, yMax: 532 },
     ],
     gatilhos: [
-      { xMin: 52, xMax: 174, yMin: 511, yMax: 546 , tipo: 'fase_anterior' },
+      { xMin: 52, xMax: 174, yMin: 511, yMax: 546, tipo: 'fase_anterior' },
       { xMin: 700, xMax: 750, yMin: 120, yMax: 140, tipo: 'historia', mensagem: 'Você encontrou uma antiga inscrição na neve...' },
       { xMin: 900, xMax: 950, yMin: 120, yMax: 140, tipo: 'proxima_fase' },
     ],
@@ -96,48 +84,49 @@ const niveis: Record<number, {
   },
 };
 
+
+
 function estaNoCaminho(
-  x: number, 
-  y: number, 
-  largura: number, 
-  altura: number, 
+  x: number,
+  y: number,
+  largura: number,
+  altura: number,
   caminhos: Array<{ xMin: number; xMax: number; yMin: number; yMax: number }>
 ): boolean {
   const peX = x + largura / 2;
   const peY = y + altura - 10;
-
   return caminhos.some(
     (c) => peX >= c.xMin && peX <= c.xMax && peY >= c.yMin && peY <= c.yMax
   );
 }
 
-export default function MapView({ onLogout }: { onLogout?: () => void }) {
+interface MapViewProps {
+  personagemId: string;
+  codigoAvatar?: avatar;
+  onLogout?: () => void;
+}
+
+export default function MapView({ personagemId, codigoAvatar = 'guerreiro', onLogout }: MapViewProps) {
   const [nivelAtual, setNivelAtual] = useState<number>(1);
   const dadosNivel = niveis[nivelAtual];
 
   const [historicoPosicoes, setHistoricoPosicoes] = useState<Record<number, { x: number; y: number }>>({});
-  
-  // Guarda os índices dos gatilhos concluídos por fase (ex: { 1: [0, 2] })
   const [gatilhosConcluidosPorFase, setGatilhosConcluidosPorFase] = useState<Record<number, number[]>>({});
-  
+
   const [sequenciaFalas, setSequenciaFalas] = useState<Fala[]>([]);
   const [indiceFala, setIndiceFala] = useState(0);
   const [carregandoDialogo, setCarregandoDialogo] = useState(false);
 
-  // Controla se a tela de batalha está visível
   const [emBatalha, setEmBatalha] = useState<boolean>(false);
-  // Guarda qual inimigo vai enfrentar (ex: 'lobo')
   const [inimigoAtual, setInimigoAtual] = useState<string>('lobo');
-  // Guarda o índice do gatilho de luta atual para podermos removê-lo após a vitória
   const [indiceGatilhoAtual, setIndiceGatilhoAtual] = useState<number | null>(null);
-
   const [ultimoGatilhoAtivado, setUltimoGatilhoAtivado] = useState<Gatilho | null>(null);
 
   const [pos, setPos] = useState(dadosNivel.posicaoInicial);
   const [direcao, setDirecao] = useState(0);
   const [frame, setFrame] = useState(0);
   const [aAndar, setAAndar] = useState(false);
-  
+
   const [mostrarDebug, setMostrarDebug] = useState(false);
   const [mostrarGrade, setMostrarGrade] = useState(false);
 
@@ -150,8 +139,14 @@ export default function MapView({ onLogout }: { onLogout?: () => void }) {
 
   const larguraFrame = 32;
   const alturaFrame = 32;
-  
   const fatorZoom = 3.5;
+
+  // Seleciona a sprite correspondente à classe ou usa guerreiro como padrão de segurança
+  const classeNormalizada = (codigoAvatar.toLowerCase() in SPRITES_AVATARES
+    ? codigoAvatar.toLowerCase()
+    : 'guerreiro') as avatar;
+
+  const caminhoSprite = SPRITES_AVATARES[classeNormalizada];
 
   const alternarTelaCheia = () => {
     if (!document.fullscreenElement) {
@@ -167,7 +162,6 @@ export default function MapView({ onLogout }: { onLogout?: () => void }) {
     const atualizarTamanho = () => {
       setTamanhoJanela({ largura: window.innerWidth, altura: window.innerHeight });
     };
-
     window.addEventListener('resize', atualizarTamanho);
     return () => window.removeEventListener('resize', atualizarTamanho);
   }, []);
@@ -231,7 +225,7 @@ export default function MapView({ onLogout }: { onLogout?: () => void }) {
 
         if (movimentou) {
           setDirecao(novaDir);
-          
+
           let posTesteX = { x: novoX, y: prevPos.y };
           let posTesteY = { x: prevPos.x, y: novoY };
 
@@ -245,10 +239,8 @@ export default function MapView({ onLogout }: { onLogout?: () => void }) {
           if (xValido || yValido) {
             const proximoX = finalX + larguraFrame / 2;
             const proximoY = finalY + alturaFrame - 10;
-
             const concluidosNaFase = gatilhosConcluidosPorFase[nivelAtual] || [];
 
-            // Encontra o gatilho, ignorando os que já foram concluídos
             const indiceGatilhoAtivado = dadosNivel.gatilhos.findIndex(
               (g, idx) => !concluidosNaFase.includes(idx) && proximoX >= g.xMin && proximoX <= g.xMax && proximoY >= g.yMin && proximoY <= g.yMax
             );
@@ -265,7 +257,6 @@ export default function MapView({ onLogout }: { onLogout?: () => void }) {
                 setInimigoAtual(gatilhoAtivado.inimigo || 'lobo');
                 setIndiceGatilhoAtual(indiceGatilhoAtivado);
                 setEmBatalha(true);
-                
                 return prevPos;
               } else if (gatilhoAtivado.tipo === 'historia') {
                 if (gatilhoAtivado.idDialogo) {
@@ -317,7 +308,7 @@ export default function MapView({ onLogout }: { onLogout?: () => void }) {
       window.removeEventListener('keyup', handleKeyUp);
       clearInterval(intervalo);
     };
-  }, [direcao, nivelAtual, sequenciaFalas, gatilhosConcluidosPorFase])
+  }, [direcao, nivelAtual, sequenciaFalas, gatilhosConcluidosPorFase]);
 
   const escalaDebug = Math.min(
     (tamanhoJanela.largura * 0.95) / dadosNivel.larguraCenario,
@@ -327,7 +318,7 @@ export default function MapView({ onLogout }: { onLogout?: () => void }) {
   const obterCoordenadasReais = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!containerRef.current) return { x: 0, y: 0 };
     const rect = containerRef.current.getBoundingClientRect();
-    
+
     if (mostrarDebug) {
       const x = Math.round((e.clientX - rect.left) / escalaDebug);
       const y = Math.round((e.clientY - rect.top) / escalaDebug);
@@ -387,7 +378,6 @@ export default function MapView({ onLogout }: { onLogout?: () => void }) {
       transform: `translate(-50%, -50%) scale(${escalaDebug})`,
       transformOrigin: 'center center',
       transition: 'transform 0.05s linear, filter 0.3s ease',
-
       filter: sequenciaFalas.length > 0 ? 'blur(6px) brightness(0.6)' : 'none',
     };
   } else {
@@ -420,15 +410,15 @@ export default function MapView({ onLogout }: { onLogout?: () => void }) {
   }
 
   return (
-    <div 
+    <div
       ref={telaCompletaRef}
-      className="map-view" 
-      style={{ 
+      className="map-view"
+      style={{
         position: 'fixed',
         top: 0,
         left: 0,
-        width: '100vw', 
-        height: '100vh', 
+        width: '100vw',
+        height: '100vh',
         overflow: 'hidden',
         backgroundColor: '#000',
         margin: 0,
@@ -436,7 +426,6 @@ export default function MapView({ onLogout }: { onLogout?: () => void }) {
         boxSizing: 'border-box'
       }}
     >
-      {/* 🍔 MENU LATERAL HAMBÚRGUER */}
       <MenuLateral onLogout={() => {
         if (onLogout) {
           onLogout();
@@ -445,7 +434,6 @@ export default function MapView({ onLogout }: { onLogout?: () => void }) {
         }
       }} />
 
-      {/* Botão de Tela Cheia */}
       <button
         onClick={alternarTelaCheia}
         title="Tela Cheia"
@@ -476,24 +464,24 @@ export default function MapView({ onLogout }: { onLogout?: () => void }) {
         </svg>
       </button>
 
-      <div style={{ 
-        position: 'absolute', 
-        top: '15px', 
-        left: '50%', 
-        transform: 'translateX(-50%)', 
-        display: 'flex', 
-        gap: '8px', 
-        alignItems: 'center', 
-        zIndex: 90, 
-        backgroundColor: 'rgba(0,0,0,0.6)', 
-        padding: '6px 12px', 
+      <div style={{
+        position: 'absolute',
+        top: '15px',
+        left: '50%',
+        transform: 'translateX(-50%)',
+        display: 'flex',
+        gap: '8px',
+        alignItems: 'center',
+        zIndex: 90,
+        backgroundColor: 'rgba(0,0,0,0.6)',
+        padding: '6px 12px',
         borderRadius: '8px',
         backdropFilter: 'blur(4px)'
       }}>
         <span style={{ color: '#fff', fontSize: '13px', fontWeight: 'bold' }}>{dadosNivel.nome}</span>
-      
+
         {primeiroClique && (
-          <button 
+          <button
             onClick={() => {
               setPrimeiroClique(null);
               setMouseAtual(null);
@@ -504,23 +492,25 @@ export default function MapView({ onLogout }: { onLogout?: () => void }) {
           </button>
         )}
       </div>
-        {sequenciaFalas.length > 0 && (
-          <CaixaDiario
-            falas={sequenciaFalas}
-            indiceAtual={indiceFala}
-            onAvancar={() => {
-              if (indiceFala + 1 < sequenciaFalas.length) {
-                setIndiceFala((prev) => prev + 1);
-              } else {
-                setSequenciaFalas([]); 
-              }
-            }}
-          />
-        )}
+
+      {sequenciaFalas.length > 0 && (
+        <CaixaDiario
+          falas={sequenciaFalas}
+          indiceAtual={indiceFala}
+          onAvancar={() => {
+            if (indiceFala + 1 < sequenciaFalas.length) {
+              setIndiceFala((prev) => prev + 1);
+            } else {
+              setSequenciaFalas([]);
+            }
+          }}
+        />
+      )}
+
       <div style={{ width: '100vw', height: '100vh', position: 'absolute', top: 0, left: 0, overflow: 'hidden' }}>
-        <div 
+        <div
           ref={containerRef}
-          className="cenario" 
+          className="cenario"
           onClick={handleCenarioClick}
           onMouseMove={handleMouseMove}
           style={estiloCenario}
@@ -545,7 +535,6 @@ export default function MapView({ onLogout }: { onLogout?: () => void }) {
 
           {mostrarDebug && dadosNivel.gatilhos.map((gat, index) => {
             const concluidosNaFase = gatilhosConcluidosPorFase[nivelAtual] || [];
-            // Se já foi concluído, não renderiza no modo debug para sumir da tela
             if (concluidosNaFase.includes(index)) return null;
 
             let corFundo = 'rgba(255, 165, 0, 0.4)';
@@ -615,21 +604,21 @@ export default function MapView({ onLogout }: { onLogout?: () => void }) {
           {mostrarGrade && (
             <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 15 }}>
               {Array.from({ length: dadosNivel.larguraCenario / 100 + 1 }).map((_, i) => (
-                <div 
-                  key={`v-${i}`} 
-                  style={{ 
-                    position: 'absolute', 
-                    left: `${i * 100}px`, 
-                    top: 0, 
-                    bottom: 0, 
-                    borderLeft: '2px solid rgba(255, 255, 0, 0.7)' 
+                <div
+                  key={`v-${i}`}
+                  style={{
+                    position: 'absolute',
+                    left: `${i * 100}px`,
+                    top: 0,
+                    bottom: 0,
+                    borderLeft: '2px solid rgba(255, 255, 0, 0.7)'
                   }}
                 >
-                  <span style={{ 
-                    color: '#fff', 
-                    backgroundColor: 'rgba(0, 0, 0, 0.8)', 
-                    fontSize: '11px', 
-                    padding: '1px 4px', 
+                  <span style={{
+                    color: '#fff',
+                    backgroundColor: 'rgba(0, 0, 0, 0.8)',
+                    fontSize: '11px',
+                    padding: '1px 4px',
                     borderRadius: '3px',
                     fontWeight: 'bold',
                     display: 'inline-block',
@@ -640,21 +629,21 @@ export default function MapView({ onLogout }: { onLogout?: () => void }) {
                 </div>
               ))}
               {Array.from({ length: dadosNivel.alturaCenario / 100 + 1 }).map((_, i) => (
-                <div 
-                  key={`h-${i}`} 
-                  style={{ 
-                    position: 'absolute', 
-                    top: `${i * 100}px`, 
-                    left: 0, 
-                    right: 0, 
-                    borderTop: '2px solid rgba(255, 255, 0, 0.7)' 
+                <div
+                  key={`h-${i}`}
+                  style={{
+                    position: 'absolute',
+                    top: `${i * 100}px`,
+                    left: 0,
+                    right: 0,
+                    borderTop: '2px solid rgba(255, 255, 0, 0.7)'
                   }}
                 >
-                  <span style={{ 
-                    color: '#fff', 
-                    backgroundColor: 'rgba(0, 0, 0, 0.8)', 
-                    fontSize: '11px', 
-                    padding: '1px 4px', 
+                  <span style={{
+                    color: '#fff',
+                    backgroundColor: 'rgba(0, 0, 0, 0.8)',
+                    fontSize: '11px',
+                    padding: '1px 4px',
                     borderRadius: '3px',
                     fontWeight: 'bold',
                     display: 'inline-block',
@@ -667,7 +656,8 @@ export default function MapView({ onLogout }: { onLogout?: () => void }) {
             </div>
           )}
 
-          <div 
+          {/* Renderização dinâmica da Sprite do Herói */}
+          <div
             className="personagem"
             style={{
               position: 'absolute',
@@ -675,7 +665,7 @@ export default function MapView({ onLogout }: { onLogout?: () => void }) {
               top: `${pos.y}px`,
               width: `${larguraFrame}px`,
               height: `${alturaFrame}px`,
-              backgroundImage: `url('avatar/mapa/Knight.png')`,
+              backgroundImage: `url('${caminhoSprite}')`,
               backgroundPosition: `-${aAndar ? frame * larguraFrame : 0}px -${direcao * alturaFrame}px`,
               backgroundSize: `${larguraFrame * 8}px ${alturaFrame * 4}px`,
               zIndex: 20,
@@ -685,27 +675,21 @@ export default function MapView({ onLogout }: { onLogout?: () => void }) {
         </div>
       </div>
 
-      {/* ⚔️ TELA DE BATALHA */}
+      {/* ⚔️ TELA DE BATALHA COM ID REAL DO PERSONAGEM */}
       {emBatalha && (
         <TelaBatalha
-          personagemId="uuid-do-personagem-logado"
+          personagemId={personagemId}
           codigoInimigo={inimigoAtual}
           onFimBatalha={(vitoria) => {
             setEmBatalha(false);
-            if (vitoria) {
-              // Se venceu, adiciona o índice do gatilho atual à lista de concluídos desta fase
-              if (indiceGatilhoAtual !== null) {
-                setGatilhosConcluidosPorFase((prev) => {
-                  const concluidosAtuais = prev[nivelAtual] || [];
-                  return {
-                    ...prev,
-                    [nivelAtual]: [...concluidosAtuais, indiceGatilhoAtual]
-                  };
-                });
-              }
-              console.log('Jogador venceu e o gatilho foi removido!');
-            } else {
-              console.log('O jogador fugiu ou foi derrotado.');
+            if (vitoria && indiceGatilhoAtual !== null) {
+              setGatilhosConcluidosPorFase((prev) => {
+                const concluidosAtuais = prev[nivelAtual] || [];
+                return {
+                  ...prev,
+                  [nivelAtual]: [...concluidosAtuais, indiceGatilhoAtual]
+                };
+              });
             }
             setIndiceGatilhoAtual(null);
           }}

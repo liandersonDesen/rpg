@@ -1,3 +1,4 @@
+// src/services/api.service.ts
 const API_URL = import.meta.env.VITE_API_URL;
 
 export type ApiError = Error & {
@@ -46,6 +47,14 @@ async function request<T>(
   }
 
   if (!response.ok) {
+    // 🛡️ TRATAMENTO GLOBAL PARA SESSÃO EXPIRADA OU INVÁLIDA (401)
+    if (response.status === 401) {
+      localStorage.removeItem("access_token");
+      sessionStorage.removeItem("personagem_id");
+      sessionStorage.removeItem("codigo_avatar");
+      window.location.reload(); // Força o reload para voltar direto à tela de login
+    }
+
     const detail =
       typeof data === "object" &&
       data !== null &&
