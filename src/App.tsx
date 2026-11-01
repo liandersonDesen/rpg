@@ -151,9 +151,6 @@ export default function App() {
           boxShadow: '0 0 15px rgba(230, 149, 27, 0.4)'
         }} />
 
-        <div style={{ fontSize: '11px', color: '#888', marginBottom: '20px', letterSpacing: '1px' }}>
-          Tentativa de conexão {tentativaAtual} de {MAX_TENTATIVAS}...
-        </div>
 
         {/* Frase dinâmica */}
         <p style={{ 
@@ -226,7 +223,7 @@ export default function App() {
               boxShadow: '0 4px 0 #783804'
             }}
           >
-            🔄 TENTAR NOVAMENTE
+             TENTAR NOVAMENTE
           </button>
         </div>
       </div>
