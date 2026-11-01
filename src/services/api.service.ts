@@ -106,4 +106,13 @@ export const api = {
       method: "DELETE",
     });
   },
+  async checkStatus(): Promise<boolean> {
+    try {
+      // Faz uma requisição leve para a raiz da API ou endpoint de status
+      const response = await fetch(`${API_URL}/`, { method: "GET" });
+      return response.ok;
+    } catch {
+      return false;
+    }
+  },
 };
