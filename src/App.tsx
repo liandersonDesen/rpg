@@ -38,8 +38,7 @@ export default function App() {
   const [checandoApi, setChecandoApi] = useState<boolean>(true);
   const [apiOnline, setApiOnline] = useState<boolean>(false);
   const [fraseIndex, setFraseIndex] = useState<number>(0);
-  const [tentativaAtual, setTentativaAtual] = useState<number>(1);
-
+  
   const MAX_TENTATIVAS = 15; // Número máximo de tentativas antes de desistir
 
   // Troca as frases temáticas enquanto tenta conectar
