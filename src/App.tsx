@@ -38,7 +38,7 @@ export default function App() {
   const [checandoApi, setChecandoApi] = useState<boolean>(true);
   const [apiOnline, setApiOnline] = useState<boolean>(false);
   const [fraseIndex, setFraseIndex] = useState<number>(0);
-  
+
   const MAX_TENTATIVAS = 15; // Número máximo de tentativas antes de desistir
 
   // Troca as frases temáticas enquanto tenta conectar
@@ -55,10 +55,9 @@ export default function App() {
   // Função inteligente que tenta conectar várias vezes em loop
   const verificarServidorComRetentativa = async () => {
     setChecandoApi(true);
-    setTentativaAtual(1);
+    
 
     for (let tentativa = 1; tentativa <= MAX_TENTATIVAS; tentativa++) {
-      setTentativaAtual(tentativa);
       const estaNoAr = await api.checkStatus();
 
       if (estaNoAr) {
