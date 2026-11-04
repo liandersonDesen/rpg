@@ -120,7 +120,6 @@ export default function MapView({ personagemId, codigoAvatar = 'guerreiro', onLo
   const [nivelAtual, setNivelAtual] = useState<number>(1);
   const dadosNivel = niveis[nivelAtual];
 
-  // 🛡️ Estado para guardar os dados reais do personagem vindos da API
   const [personagem, setPersonagem] = useState<PersonagemDados | null>(null);
   const [carregandoPersonagem, setCarregandoPersonagem] = useState<boolean>(true);
 
@@ -141,6 +140,12 @@ export default function MapView({ personagemId, codigoAvatar = 'guerreiro', onLo
   const [frame, setFrame] = useState(0);
   const [aAndar, setAAndar] = useState(false);
 
+  // 🛠️ MODO DESENVOLVEDOR (VALIDADO VIA SESSION STORAGE)
+  const [modoDevAutorizado, setModoDevAutorizado] = useState(false);
+  const [mostrarModalDev, setMostrarModalDev] = useState(false);
+  const [senhaInput, setSenhaInput] = useState('');
+  const [erroSenha, setErroSenha] = useState('');
+
   const [mostrarDebug, setMostrarDebug] = useState(false);
   const [mostrarGrade, setMostrarGrade] = useState(false);
 
@@ -156,7 +161,7 @@ export default function MapView({ personagemId, codigoAvatar = 'guerreiro', onLo
   const alturaFrame = 32;
   const fatorZoom = 3.5;
 
-  // 🔍 Busca os dados completos do personagem na API ao carregar o MapView
+  // 🔍 Carrega dados do personagem e checa autorização Dev em sessionStorage
   useEffect(() => {
     const carregarPersonagemAPI = async () => {
       try {
@@ -169,10 +174,14 @@ export default function MapView({ personagemId, codigoAvatar = 'guerreiro', onLo
       }
     };
 
+    const devSessao = sessionStorage.getItem('dev_autorizado');
+    if (devSessao === 'true') {
+      setModoDevAutorizado(true);
+    }
+
     carregarPersonagemAPI();
   }, [personagemId]);
 
-  // Define a classe correta (priorizando o personagem da API, caso exista)
   const classeAtiva = (personagem?.avatar || codigoAvatar).toLowerCase() as avatar;
   const classeNormalizada = (classeAtiva in SPRITES_AVATARES ? classeAtiva : 'guerreiro') as avatar;
   const caminhoSprite = SPRITES_AVATARES[classeNormalizada];
@@ -206,30 +215,47 @@ export default function MapView({ personagemId, codigoAvatar = 'guerreiro', onLo
     setUltimoGatilhoAtivado(null);
   }, [nivelAtual, historicoPosicoes]);
 
+  // ⌨️ CONTROLE DE TECLAS DE ATALHO E MOVIMENTAÇÃO (WASD + SETAS)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (sequenciaFalas.length > 0 || emBatalha) return;
+      if (e.ctrlKey && (e.key === 'd' || e.key === 'D')) {
+        e.preventDefault();
+        setMostrarModalDev(true);
+        return;
+      }
 
-      if (e.key === 'd' || e.key === 'D') {
-        setMostrarDebug(prev => !prev);
-        return;
-      }
-      if (e.key === 'g' || e.key === 'G') {
-        setMostrarGrade(prev => !prev);
-        return;
-      }
+      if (sequenciaFalas.length > 0 || emBatalha || mostrarModalDev) return;
+
       if (e.key === 'Escape') {
         setPrimeiroClique(null);
         setMouseAtual(null);
         return;
       }
-      teclasRef.current[e.key] = true;
+
+      const keyLower = e.key.toLowerCase();
+
+      // 🔑 ATALHOS RÁPIDOS SE AUTORIZADO NO MODO DEV
+      if (modoDevAutorizado) {
+        if (keyLower === 'c') {
+          setMostrarDebug(prev => !prev);
+          return;
+        }
+        if (keyLower === 'g') {
+          setMostrarGrade(prev => !prev);
+          return;
+        }
+      }
+
+      teclasRef.current[keyLower] = true;
       setAAndar(true);
     };
 
     const handleKeyUp = (e: KeyboardEvent) => {
-      teclasRef.current[e.key] = false;
-      if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].some(k => teclasRef.current[k])) {
+      const keyLower = e.key.toLowerCase();
+      teclasRef.current[keyLower] = false;
+
+      const keysAndar = ['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'w', 'a', 's', 'd'];
+      if (!keysAndar.some(k => teclasRef.current[k])) {
         setAAndar(false);
         setFrame(0);
       }
@@ -242,10 +268,11 @@ export default function MapView({ personagemId, codigoAvatar = 'guerreiro', onLo
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
     };
-  }, [sequenciaFalas.length, emBatalha]);
+  }, [sequenciaFalas.length, emBatalha, mostrarModalDev, modoDevAutorizado]);
 
+  // 🏃 LOOP DE MOVIMENTAÇÃO
   useEffect(() => {
-    if (sequenciaFalas.length > 0 || emBatalha) return;
+    if (sequenciaFalas.length > 0 || emBatalha || mostrarModalDev) return;
 
     const intervalo = setInterval(() => {
       setPos((prevPos) => {
@@ -256,10 +283,10 @@ export default function MapView({ personagemId, codigoAvatar = 'guerreiro', onLo
         let movimentou = false;
         const velocidade = 4;
 
-        if (teclas['ArrowDown']) { novoY += velocidade; novaDir = 0; movimentou = true; }
-        if (teclas['ArrowLeft']) { novoX -= velocidade; novaDir = 1; movimentou = true; }
-        if (teclas['ArrowRight']) { novoX += velocidade; novaDir = 2; movimentou = true; }
-        if (teclas['ArrowUp']) { novoY -= velocidade; novaDir = 3; movimentou = true; }
+        if (teclas['arrowdown'] || teclas['s']) { novoY += velocidade; novaDir = 0; movimentou = true; }
+        if (teclas['arrowleft'] || teclas['a']) { novoX -= velocidade; novaDir = 1; movimentou = true; }
+        if (teclas['arrowright'] || teclas['d']) { novoX += velocidade; novaDir = 2; movimentou = true; }
+        if (teclas['arrowup'] || teclas['w']) { novoY -= velocidade; novaDir = 3; movimentou = true; }
 
         if (!movimentou) return prevPos;
 
@@ -305,7 +332,6 @@ export default function MapView({ personagemId, codigoAvatar = 'guerreiro', onLo
                 setCarregandoDialogo(true);
                 setUltimoGatilhoAtivado(gatilhoAtivado);
 
-                // Passa o nome real e a classe real do personagem para o serviço de diálogo
                 const nomeHeroi = personagem?.nome || 'Aventureiro';
                 const classeHeroi = classeAtiva;
 
@@ -347,7 +373,7 @@ export default function MapView({ personagemId, codigoAvatar = 'guerreiro', onLo
     }, 50);
 
     return () => clearInterval(intervalo);
-  }, [direcao, nivelAtual, sequenciaFalas.length, emBatalha, gatilhosConcluidosPorFase, carregandoDialogo, ultimoGatilhoAtivado, dadosNivel.gatilhos, personagem, classeAtiva]);
+  }, [direcao, nivelAtual, sequenciaFalas.length, emBatalha, mostrarModalDev, gatilhosConcluidosPorFase, carregandoDialogo, ultimoGatilhoAtivado, dadosNivel.gatilhos, personagem, classeAtiva]);
 
   const escalaDebug = Math.min(
     (tamanhoJanela.largura * 0.95) / dadosNivel.larguraCenario,
@@ -372,11 +398,13 @@ export default function MapView({ personagemId, codigoAvatar = 'guerreiro', onLo
   }, [mostrarDebug, escalaDebug, tamanhoJanela, pos, fatorZoom]);
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!primeiroClique) return;
+    if (!primeiroClique || !mostrarDebug) return;
     setMouseAtual(obterCoordenadasReais(e));
   };
 
   const handleCenarioClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!mostrarDebug) return;
+
     const { x, y } = obterCoordenadasReais(e);
 
     if (!primeiroClique) {
@@ -395,6 +423,20 @@ export default function MapView({ personagemId, codigoAvatar = 'guerreiro', onLo
       alert(`Caminho gerado com sucesso!\nVerifique o F12 (Console) para copiar:\n\n${codigoGerado}`);
       setPrimeiroClique(null);
       setMouseAtual(null);
+    }
+  };
+
+  const handleAutenticarDev = (e: React.FormEvent) => {
+    e.preventDefault();
+    const senhaCorreta = import.meta.env.VITE_DEV_PASSWORD || 'admin123';
+
+    if (senhaInput === senhaCorreta) {
+      setModoDevAutorizado(true);
+      sessionStorage.setItem('dev_autorizado', 'true');
+      setErroSenha('');
+      setMostrarModalDev(false);
+    } else {
+      setErroSenha('Senha de desenvolvedor incorreta!');
     }
   };
 
@@ -449,7 +491,7 @@ export default function MapView({ personagemId, codigoAvatar = 'guerreiro', onLo
       backgroundImage: `url(${dadosNivel.imagemFundo})`,
       backgroundSize: '100% 100%',
       backgroundColor: '#222',
-      cursor: 'crosshair',
+      cursor: 'default',
       transform: `translate(${transX}px, ${transY}px) scale(${fatorZoom})`,
       transformOrigin: 'top left',
       transition: 'transform 0.05s linear'
@@ -527,6 +569,12 @@ export default function MapView({ personagemId, codigoAvatar = 'guerreiro', onLo
       }}>
         <span style={{ color: '#fff', fontSize: '13px', fontWeight: 'bold' }}>{dadosNivel.nome}</span>
 
+        {modoDevAutorizado && (
+          <span style={{ backgroundColor: '#185828', color: '#58d888', fontSize: '10px', padding: '2px 6px', borderRadius: '4px', fontWeight: 'bold' }}>
+            DEV
+          </span>
+        )}
+
         {primeiroClique && (
           <button
             onClick={() => {
@@ -552,6 +600,73 @@ export default function MapView({ personagemId, codigoAvatar = 'guerreiro', onLo
             }
           }}
         />
+      )}
+
+      {/* 🔐 MODAL DE AUTENTICAÇÃO DO MODO DESENVOLVEDOR */}
+      {mostrarModalDev && (
+        <div style={{
+          position: 'fixed',
+          inset: 0,
+          backgroundColor: 'rgba(0, 0, 0, 0.85)',
+          display: 'flex',
+          justifyContent: 'center',
+          alignItems: 'center',
+          zIndex: 9999,
+          fontFamily: 'monospace'
+        }}>
+          <div style={{
+            backgroundColor: '#1c1814',
+            border: '3px solid #e6951b',
+            borderRadius: '8px',
+            padding: '24px 30px',
+            maxWidth: '400px',
+            width: '90%',
+            boxShadow: '0 10px 30px rgba(0,0,0,0.9)',
+            color: '#e6dfd5'
+          }}>
+            <h3 style={{ color: '#f8b259', marginTop: 0, marginBottom: '15px', textAlign: 'center' }}>
+              🛠️ AUTENTICAÇÃO DE DESENVOLVEDOR
+            </h3>
+
+            <form onSubmit={handleAutenticarDev} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <p style={{ fontSize: '12px', color: '#ccc', margin: 0 }}>
+                Digite a senha de desenvolvedor para liberar o acesso às ferramentas de edição.
+              </p>
+              <input
+                type="password"
+                placeholder="Senha de desenvolvedor"
+                value={senhaInput}
+                onChange={(e) => setSenhaInput(e.target.value)}
+                style={{
+                  padding: '10px',
+                  backgroundColor: '#110e0b',
+                  border: '1px solid #54402a',
+                  borderRadius: '4px',
+                  color: '#fff',
+                  fontFamily: 'monospace'
+                }}
+                autoFocus
+              />
+              {erroSenha && <span style={{ color: '#ff6b6b', fontSize: '11px' }}>⚠️ {erroSenha}</span>}
+              
+              <div style={{ display: 'flex', gap: '8px', marginTop: '8px' }}>
+                <button
+                  type="submit"
+                  style={{ flex: 1, padding: '10px', backgroundColor: '#e6951b', border: 'none', borderRadius: '4px', color: '#fff', fontWeight: 'bold', cursor: 'pointer' }}
+                >
+                  ENTRAR
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setMostrarModalDev(false); setErroSenha(''); setSenhaInput(''); }}
+                  style={{ padding: '10px', backgroundColor: '#444', border: 'none', borderRadius: '4px', color: '#fff', cursor: 'pointer' }}
+                >
+                  CANCELAR
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
 
       <div style={{ width: '100vw', height: '100vh', position: 'absolute', top: 0, left: 0, overflow: 'hidden' }}>
