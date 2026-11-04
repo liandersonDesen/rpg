@@ -1,11 +1,12 @@
 // src/components/MapView.tsx
-import { useState, useEffect, useRef } from 'react';
-import { buscarDialogoDaApi, type Fala } from '../services/dialogosService';
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { buscarDialogoDaApi, type Fala } from '../services/dialogo.service';
 import CaixaDiario from './CaixaDiario';
 import TelaBatalha from './TelaBatalha';
 import MenuLateral from './MenuLateral';
 import type { avatar } from '../types/avatar';
 import { SPRITES_AVATARES } from '../constants/spritesAvatares';
+import { api } from '../services/api.service';
 
 interface Gatilho {
   xMin: number;
@@ -16,6 +17,17 @@ interface Gatilho {
   mensagem?: string;
   idDialogo?: string;
   inimigo?: string;
+}
+
+interface PersonagemDados {
+  id: string;
+  nome: string;
+  avatar: string;
+  nivel: number;
+  vida_atual: number;
+  vida_maxima: number;
+  mana_atual: number;
+  mana_maxima: number;
 }
 
 const niveis: Record<number, {
@@ -84,8 +96,6 @@ const niveis: Record<number, {
   },
 };
 
-
-
 function estaNoCaminho(
   x: number,
   y: number,
@@ -109,6 +119,10 @@ interface MapViewProps {
 export default function MapView({ personagemId, codigoAvatar = 'guerreiro', onLogout }: MapViewProps) {
   const [nivelAtual, setNivelAtual] = useState<number>(1);
   const dadosNivel = niveis[nivelAtual];
+
+  // 🛡️ Estado para guardar os dados reais do personagem vindos da API
+  const [personagem, setPersonagem] = useState<PersonagemDados | null>(null);
+  const [carregandoPersonagem, setCarregandoPersonagem] = useState<boolean>(true);
 
   const [historicoPosicoes, setHistoricoPosicoes] = useState<Record<number, { x: number; y: number }>>({});
   const [gatilhosConcluidosPorFase, setGatilhosConcluidosPorFase] = useState<Record<number, number[]>>({});
@@ -136,16 +150,31 @@ export default function MapView({ personagemId, codigoAvatar = 'guerreiro', onLo
   const [tamanhoJanela, setTamanhoJanela] = useState({ largura: window.innerWidth, altura: window.innerHeight });
   const containerRef = useRef<HTMLDivElement>(null);
   const telaCompletaRef = useRef<HTMLDivElement>(null);
+  const teclasRef = useRef<{ [key: string]: boolean }>({});
 
   const larguraFrame = 32;
   const alturaFrame = 32;
   const fatorZoom = 3.5;
 
-  // Seleciona a sprite correspondente à classe ou usa guerreiro como padrão de segurança
-  const classeNormalizada = (codigoAvatar.toLowerCase() in SPRITES_AVATARES
-    ? codigoAvatar.toLowerCase()
-    : 'guerreiro') as avatar;
+  // 🔍 Busca os dados completos do personagem na API ao carregar o MapView
+  useEffect(() => {
+    const carregarPersonagemAPI = async () => {
+      try {
+        const dados = await api.get<PersonagemDados>(`/personagens/${personagemId}`);
+        setPersonagem(dados);
+      } catch (err) {
+        console.error('Erro ao carregar dados do personagem:', err);
+      } finally {
+        setCarregandoPersonagem(false);
+      }
+    };
 
+    carregarPersonagemAPI();
+  }, [personagemId]);
+
+  // Define a classe correta (priorizando o personagem da API, caso exista)
+  const classeAtiva = (personagem?.avatar || codigoAvatar).toLowerCase() as avatar;
+  const classeNormalizada = (classeAtiva in SPRITES_AVATARES ? classeAtiva : 'guerreiro') as avatar;
   const caminhoSprite = SPRITES_AVATARES[classeNormalizada];
 
   const alternarTelaCheia = () => {
@@ -174,13 +203,13 @@ export default function MapView({ personagemId, codigoAvatar = 'guerreiro', onLo
     }
     setPrimeiroClique(null);
     setMouseAtual(null);
-  }, [nivelAtual]);
+    setUltimoGatilhoAtivado(null);
+  }, [nivelAtual, historicoPosicoes]);
 
   useEffect(() => {
-    const teclasPressionadas: { [key: string]: boolean } = {};
-
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (sequenciaFalas.length > 0) return;
+      if (sequenciaFalas.length > 0 || emBatalha) return;
+
       if (e.key === 'd' || e.key === 'D') {
         setMostrarDebug(prev => !prev);
         return;
@@ -194,14 +223,13 @@ export default function MapView({ personagemId, codigoAvatar = 'guerreiro', onLo
         setMouseAtual(null);
         return;
       }
-      teclasPressionadas[e.key] = true;
+      teclasRef.current[e.key] = true;
       setAAndar(true);
     };
 
     const handleKeyUp = (e: KeyboardEvent) => {
-      if (sequenciaFalas.length > 0) return;
-      teclasPressionadas[e.key] = false;
-      if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].some(k => teclasPressionadas[k])) {
+      teclasRef.current[e.key] = false;
+      if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].some(k => teclasRef.current[k])) {
         setAAndar(false);
         setFrame(0);
       }
@@ -210,112 +238,123 @@ export default function MapView({ personagemId, codigoAvatar = 'guerreiro', onLo
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
 
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+    };
+  }, [sequenciaFalas.length, emBatalha]);
+
+  useEffect(() => {
+    if (sequenciaFalas.length > 0 || emBatalha) return;
+
     const intervalo = setInterval(() => {
       setPos((prevPos) => {
+        const teclas = teclasRef.current;
         let novoX = prevPos.x;
         let novoY = prevPos.y;
         let novaDir = direcao;
         let movimentou = false;
         const velocidade = 4;
 
-        if (teclasPressionadas['ArrowDown']) { novoY += velocidade; novaDir = 0; movimentou = true; }
-        if (teclasPressionadas['ArrowLeft']) { novoX -= velocidade; novaDir = 1; movimentou = true; }
-        if (teclasPressionadas['ArrowRight']) { novoX += velocidade; novaDir = 2; movimentou = true; }
-        if (teclasPressionadas['ArrowUp']) { novoY -= velocidade; novaDir = 3; movimentou = true; }
+        if (teclas['ArrowDown']) { novoY += velocidade; novaDir = 0; movimentou = true; }
+        if (teclas['ArrowLeft']) { novoX -= velocidade; novaDir = 1; movimentou = true; }
+        if (teclas['ArrowRight']) { novoX += velocidade; novaDir = 2; movimentou = true; }
+        if (teclas['ArrowUp']) { novoY -= velocidade; novaDir = 3; movimentou = true; }
 
-        if (movimentou) {
-          setDirecao(novaDir);
+        if (!movimentou) return prevPos;
 
-          let posTesteX = { x: novoX, y: prevPos.y };
-          let posTesteY = { x: prevPos.x, y: novoY };
+        setDirecao(novaDir);
 
-          const caminhosAtuais = niveis[nivelAtual].caminhosPermitidos;
-          let xValido = estaNoCaminho(posTesteX.x, posTesteX.y, larguraFrame, alturaFrame, caminhosAtuais);
-          let yValido = estaNoCaminho(posTesteY.x, posTesteY.y, larguraFrame, alturaFrame, caminhosAtuais);
+        const posTesteX = { x: novoX, y: prevPos.y };
+        const posTesteY = { x: prevPos.x, y: novoY };
 
-          let finalX = xValido ? novoX : prevPos.x;
-          let finalY = yValido ? novoY : prevPos.y;
+        const caminhosAtuais = niveis[nivelAtual].caminhosPermitidos;
+        const xValido = estaNoCaminho(posTesteX.x, posTesteX.y, larguraFrame, alturaFrame, caminhosAtuais);
+        const yValido = estaNoCaminho(posTesteY.x, posTesteY.y, larguraFrame, alturaFrame, caminhosAtuais);
 
-          if (xValido || yValido) {
-            const proximoX = finalX + larguraFrame / 2;
-            const proximoY = finalY + alturaFrame - 10;
-            const concluidosNaFase = gatilhosConcluidosPorFase[nivelAtual] || [];
+        const finalX = xValido ? novoX : prevPos.x;
+        const finalY = yValido ? novoY : prevPos.y;
 
-            const indiceGatilhoAtivado = dadosNivel.gatilhos.findIndex(
-              (g, idx) => !concluidosNaFase.includes(idx) && proximoX >= g.xMin && proximoX <= g.xMax && proximoY >= g.yMin && proximoY <= g.yMax
-            );
+        if (xValido || yValido) {
+          const proximoX = finalX + larguraFrame / 2;
+          const proximoY = finalY + alturaFrame - 10;
+          const concluidosNaFase = gatilhosConcluidosPorFase[nivelAtual] || [];
 
-            const gatilhoAtivado = indiceGatilhoAtivado !== -1 ? dadosNivel.gatilhos[indiceGatilhoAtivado] : undefined;
+          const indiceGatilhoAtivado = dadosNivel.gatilhos.findIndex(
+            (g, idx) => !concluidosNaFase.includes(idx) && proximoX >= g.xMin && proximoX <= g.xMax && proximoY >= g.yMin && proximoY <= g.yMax
+          );
 
-            if (gatilhoAtivado) {
-              if (ultimoGatilhoAtivado === gatilhoAtivado) {
-                setFrame((prev) => (prev + 1) % 8);
-                return { x: finalX, y: finalY };
-              }
-              if (gatilhoAtivado.tipo === 'luta') {
-                setUltimoGatilhoAtivado(gatilhoAtivado);
-                setInimigoAtual(gatilhoAtivado.inimigo || 'lobo');
-                setIndiceGatilhoAtual(indiceGatilhoAtivado);
-                setEmBatalha(true);
-                return prevPos;
-              } else if (gatilhoAtivado.tipo === 'historia') {
-                if (gatilhoAtivado.idDialogo) {
-                  if (carregandoDialogo) return prevPos;
+          const gatilhoAtivado = indiceGatilhoAtivado !== -1 ? dadosNivel.gatilhos[indiceGatilhoAtivado] : undefined;
 
-                  setCarregandoDialogo(true);
-                  setUltimoGatilhoAtivado(gatilhoAtivado);
-
-                  buscarDialogoDaApi(nivelAtual, gatilhoAtivado.idDialogo).then((falas) => {
-                    setSequenciaFalas(falas);
-                    setIndiceFala(0);
-                    setCarregandoDialogo(false);
-                  });
-
-                  return prevPos;
-                }
-              } else if (gatilhoAtivado.tipo === 'proxima_fase') {
-                if (niveis[nivelAtual + 1]) {
-                  alert('🎉 Parabéns! Avançando para a próxima fase.');
-                  setHistoricoPosicoes(prev => ({ ...prev, [nivelAtual]: { x: finalX, y: finalY } }));
-                  setNivelAtual((prev) => prev + 1);
-                } else {
-                  alert('🏆 Você completou todas as fases do jogo!');
-                }
-                return prevPos;
-              } else if (gatilhoAtivado.tipo === 'fase_anterior') {
-                if (niveis[nivelAtual - 1]) {
-                  alert('🔙 Retornando para a fase anterior.');
-                  setHistoricoPosicoes(prev => ({ ...prev, [nivelAtual]: { x: finalX, y: finalY } }));
-                  setNivelAtual((prev) => prev - 1);
-                }
-                return prevPos;
-              }
-            } else {
-              setUltimoGatilhoAtivado(null);
+          if (gatilhoAtivado) {
+            if (ultimoGatilhoAtivado === gatilhoAtivado) {
+              setFrame((prev) => (prev + 1) % 8);
+              return { x: finalX, y: finalY };
             }
 
-            setFrame((prev) => (prev + 1) % 8);
-            return { x: finalX, y: finalY };
+            if (gatilhoAtivado.tipo === 'luta') {
+              setUltimoGatilhoAtivado(gatilhoAtivado);
+              setInimigoAtual(gatilhoAtivado.inimigo || 'lobo');
+              setIndiceGatilhoAtual(indiceGatilhoAtivado);
+              setEmBatalha(true);
+              return prevPos;
+            } else if (gatilhoAtivado.tipo === 'historia') {
+              if (gatilhoAtivado.idDialogo) {
+                if (carregandoDialogo) return prevPos;
+
+                setCarregandoDialogo(true);
+                setUltimoGatilhoAtivado(gatilhoAtivado);
+
+                // Passa o nome real e a classe real do personagem para o serviço de diálogo
+                const nomeHeroi = personagem?.nome || 'Aventureiro';
+                const classeHeroi = classeAtiva;
+
+                buscarDialogoDaApi(nivelAtual, gatilhoAtivado.idDialogo, nomeHeroi, classeHeroi).then((falas) => {
+                  setSequenciaFalas(falas);
+                  setIndiceFala(0);
+                  setCarregandoDialogo(false);
+                });
+
+                return prevPos;
+              }
+            } else if (gatilhoAtivado.tipo === 'proxima_fase') {
+              if (niveis[nivelAtual + 1]) {
+                alert('🎉 Parabéns! Avançando para a próxima fase.');
+                setHistoricoPosicoes(prev => ({ ...prev, [nivelAtual]: { x: finalX, y: finalY } }));
+                setNivelAtual((prev) => prev + 1);
+              } else {
+                alert('🏆 Você completou todas as fases do jogo!');
+              }
+              return prevPos;
+            } else if (gatilhoAtivado.tipo === 'fase_anterior') {
+              if (niveis[nivelAtual - 1]) {
+                alert('🔙 Retornando para a fase anterior.');
+                setHistoricoPosicoes(prev => ({ ...prev, [nivelAtual]: { x: finalX, y: finalY } }));
+                setNivelAtual((prev) => prev - 1);
+              }
+              return prevPos;
+            }
+          } else {
+            setUltimoGatilhoAtivado(null);
           }
+
+          setFrame((prev) => (prev + 1) % 8);
+          return { x: finalX, y: finalY };
         }
 
         return prevPos;
       });
     }, 50);
 
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-      window.removeEventListener('keyup', handleKeyUp);
-      clearInterval(intervalo);
-    };
-  }, [direcao, nivelAtual, sequenciaFalas, gatilhosConcluidosPorFase]);
+    return () => clearInterval(intervalo);
+  }, [direcao, nivelAtual, sequenciaFalas.length, emBatalha, gatilhosConcluidosPorFase, carregandoDialogo, ultimoGatilhoAtivado, dadosNivel.gatilhos, personagem, classeAtiva]);
 
   const escalaDebug = Math.min(
     (tamanhoJanela.largura * 0.95) / dadosNivel.larguraCenario,
     (tamanhoJanela.altura * 0.85) / dadosNivel.alturaCenario
   );
 
-  const obterCoordenadasReais = (e: React.MouseEvent<HTMLDivElement>) => {
+  const obterCoordenadasReais = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
     if (!containerRef.current) return { x: 0, y: 0 };
     const rect = containerRef.current.getBoundingClientRect();
 
@@ -330,7 +369,7 @@ export default function MapView({ personagemId, codigoAvatar = 'guerreiro', onLo
       const y = Math.round((e.clientY - centroTelaY) / fatorZoom + (pos.y + alturaFrame / 2));
       return { x, y };
     }
-  };
+  }, [mostrarDebug, escalaDebug, tamanhoJanela, pos, fatorZoom]);
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!primeiroClique) return;
@@ -361,6 +400,14 @@ export default function MapView({ personagemId, codigoAvatar = 'guerreiro', onLo
 
   const peX = pos.x + larguraFrame / 2;
   const peY = pos.y + alturaFrame - 10;
+
+  if (carregandoPersonagem) {
+    return (
+      <div style={{ position: 'fixed', inset: 0, backgroundColor: '#000', color: '#f8b259', display: 'flex', justifyContent: 'center', alignItems: 'center', fontFamily: 'monospace', fontSize: '16px' }}>
+        Carregando dados do herói em Eldrhaven...
+      </div>
+    );
+  }
 
   let estiloCenario: React.CSSProperties = {};
 
@@ -656,7 +703,6 @@ export default function MapView({ personagemId, codigoAvatar = 'guerreiro', onLo
             </div>
           )}
 
-          {/* Renderização dinâmica da Sprite do Herói */}
           <div
             className="personagem"
             style={{
@@ -675,7 +721,6 @@ export default function MapView({ personagemId, codigoAvatar = 'guerreiro', onLo
         </div>
       </div>
 
-      {/* ⚔️ TELA DE BATALHA COM ID REAL DO PERSONAGEM */}
       {emBatalha && (
         <TelaBatalha
           personagemId={personagemId}
