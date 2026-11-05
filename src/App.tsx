@@ -98,6 +98,7 @@ export default function App() {
     localStorage.removeItem('access_token');
     sessionStorage.removeItem('personagem_id');
     sessionStorage.removeItem('codigo_avatar');
+    sessionStorage.removeItem('dev_autorizado');
     setToken(null);
     setPersonagemId(null);
     setTelaAuth('login');
@@ -269,6 +270,12 @@ export default function App() {
           onLogout={() => {
             handleLogout();
             adicionarToast('info', 'Você saiu do jogo.');
+          }}
+          onHeroMorto={() => {
+            sessionStorage.removeItem('personagem_id');
+            sessionStorage.removeItem('codigo_avatar');
+            setPersonagemId(null);
+            adicionarToast('alerta', 'Seu herói tombou em batalha. Escolha outro para continuar.');
           }}
         />
       )}
