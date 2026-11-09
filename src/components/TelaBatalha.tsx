@@ -1,37 +1,154 @@
-import { useState, useEffect } from 'react';
+// src/components/TelaBatalha.tsx
+import { useState, useEffect, useRef, useCallback } from 'react';
 import type { BatalhaResposta, AcaoEscolhida } from '../types/batalha';
-import { mockComecarBatalha, mockJogarTurno } from '../api/mockBatalhaService';
+import { api } from '../services/api.service';
 import { AVATARES_COMBATE } from '../constants/batalhaAvatares';
+import type { avatar } from '../types/avatar';
 
 interface TelaBatalhaProps {
     personagemId: string;
     codigoInimigo: string;
-    avatarJogador?: string;
-    onFimBatalha: (vitoria: boolean) => void;
+    codigoAvatar: avatar;
+    onFimBatalha: (desfecho: 'vitoria' | 'derrota' | 'fuga') => void;
 }
 
 export default function TelaBatalha({
     personagemId,
     codigoInimigo,
-    avatarJogador = 'guerreiro',
+    codigoAvatar,     // 👈 Recebido via props
     onFimBatalha,
 }: TelaBatalhaProps) {
     const [batalha, setBatalha] = useState<BatalhaResposta | null>(null);
+    const [batalhaId, setBatalhaId] = useState<string | null>(null);
     const [carregando, setCarregando] = useState<boolean>(true);
     const [mensagemStatus, setMensagemStatus] = useState<string>('Iniciando combate...');
     const [processandoAcao, setProcessandoAcao] = useState<boolean>(false);
     const [modoMenu, setModoMenu] = useState<'texto' | 'acoes'>('texto');
-
     const [indiceSelecionado, setIndiceSelecionado] = useState<number>(0);
+    const [segundosRestantes, setSegundosRestantes] = useState<number>(15);
 
+    const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+    // 1️⃣ Iniciar a batalha ao montar o componente
     useEffect(() => {
-        mockComecarBatalha(personagemId, codigoInimigo).then((res) => {
-            setBatalha(res);
-            setMensagemStatus(`Um ${res.inimigo.nome} selvagem apareceu!`);
-            setCarregando(false);
-        });
+        const iniciarBatalhaReal = async () => {
+            try {
+                setCarregando(true);
+                // POST /batalhas -> Começar uma batalha
+                const res = await api.post<BatalhaResposta>('/batalhas', {
+                    personagem_id: personagemId,
+                    inimigo: codigoInimigo,
+                });
+
+                setBatalha(res);
+                setBatalhaId(res.id);
+                setSegundosRestantes(res.segundos_restantes ?? 15);
+                setMensagemStatus(`Um ${res.inimigo.nome} selvagem apareceu!`);
+            } catch (err: unknown) {
+                const error = err as { message?: string };
+                setMensagemStatus(error.message || 'Erro ao iniciar a batalha.');
+            } finally {
+                setCarregando(false);
+            }
+        };
+
+        iniciarBatalhaReal();
     }, [personagemId, codigoInimigo]);
 
+    // 2️⃣ Sincronizar o estado da batalha (polling/verificação de segundos)
+    const sincronizarBatalha = useCallback(async (idBatalha: string) => {
+        try {
+            const res = await api.get<BatalhaResposta>(`/batalhas/${idBatalha}`);
+            setBatalha(res);
+            setSegundosRestantes(res.segundos_restantes);
+
+            if (res.situacao !== 'em_andamento') {
+                if (timerRef.current) clearInterval(timerRef.current);
+            }
+        } catch (err) {
+            console.error('Erro ao sincronizar batalha:', err);
+        }
+    }, []);
+
+    // 3️⃣ Cronômetro regressivo de 15 segundos do turno
+    useEffect(() => {
+        if (!batalha || batalha.situacao !== 'em_andamento') return;
+
+        timerRef.current = setInterval(() => {
+            setSegundosRestantes((prev) => {
+                if (prev <= 1) {
+                    // O tempo acabou, forçamos um check no servidor para atualizar a vez perdida
+                    if (batalhaId) sincronizarBatalha(batalhaId);
+                    return 0;
+                }
+                return prev - 1;
+            });
+        }, 1000);
+
+        return () => {
+            if (timerRef.current) clearInterval(timerRef.current);
+        };
+    }, [batalha?.id, batalha?.situacao, batalhaId, sincronizarBatalha]);
+
+    // 4️⃣ Executar Ação (Atacar, Beber Poção ou Fugir)
+    const executarAcao = async (acao: AcaoEscolhida) => {
+        if (processandoAcao || !batalhaId || !batalha || batalha.situacao !== 'em_andamento') return;
+
+        setProcessandoAcao(true);
+        setModoMenu('texto');
+        setMensagemStatus('Processando turno...');
+
+        if (timerRef.current) clearInterval(timerRef.current);
+
+        try {
+            // POST /batalhas/{batalha_id}/acoes -> Jogar um turno
+            const res = await api.post<{ eventos: Array<{ tipo: string; ator: string; valor: number }>; batalha: BatalhaResposta }>(
+                `/batalhas/${batalhaId}/acoes`,
+                { acao }
+            );
+
+            setBatalha(res.batalha);
+            setSegundosRestantes(res.batalha.segundos_restantes);
+
+            const textoEventos = res.eventos
+                .map((e) => {
+                    if (e.tipo === 'ataque') return `${e.ator} desferiu um golpe causando ${e.valor} de dano!`;
+                    if (e.tipo === 'cura') return `${e.ator} bebeu uma poção recuperando ${e.valor} de HP!`;
+                    if (e.tipo === 'fuga') return `${e.ator} conseguiu escapar com sucesso!`;
+                    if (e.tipo === 'fuga_falhou') return `${e.ator} tentou fugir, mas falhou!`;
+                    if (e.tipo === 'vez_perdida') return `${e.ator} demorou muito e perdeu a vez!`;
+                    return '';
+                })
+                .filter(Boolean)
+                .join(' ');
+
+            setMensagemStatus(textoEventos || 'Turno concluído.');
+
+            // Checar término de combate
+            if (res.batalha.situacao === 'vitoria') {
+                setTimeout(() => {
+                    alert('🎉 Vitória! Inimigo derrotado.');
+                    onFimBatalha("vitoria");
+                }, 1800);
+            } else if (res.batalha.situacao === 'derrota') {
+                setTimeout(() => {
+                    alert('💀 Você desmaiou em combate...');
+                    onFimBatalha("derrota");
+                }, 1800);
+            } else if (res.batalha.situacao === 'fuga') {
+                setTimeout(() => {
+                    onFimBatalha("fuga");
+                }, 1200);
+            }
+        } catch (err: unknown) {
+            const error = err as { message?: string };
+            setMensagemStatus(error.message || 'Erro ao processar ação no servidor.');
+        } finally {
+            setProcessandoAcao(false);
+        }
+    };
+
+    // ⌨️ Controles por Teclado
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
             if (!batalha || batalha.situacao !== 'em_andamento' || processandoAcao) return;
@@ -45,16 +162,15 @@ export default function TelaBatalha({
             } else if (modoMenu === 'acoes') {
                 if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
                     e.preventDefault();
-                    setIndiceSelecionado((prev) => (prev > 0 ? prev - 1 : 3));
+                    setIndiceSelecionado((prev) => (prev > 0 ? prev - 1 : 2));
                 } else if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
                     e.preventDefault();
-                    setIndiceSelecionado((prev) => (prev < 3 ? prev + 1 : 0));
+                    setIndiceSelecionado((prev) => (prev < 2 ? prev + 1 : 0));
                 } else if (e.key === 'Enter') {
                     e.preventDefault();
                     if (indiceSelecionado === 0) executarAcao('atacar');
                     else if (indiceSelecionado === 1) executarAcao('beber_pocao');
-                    else if (indiceSelecionado === 2) setModoMenu('texto'); // Bolsa / Voltar
-                    else if (indiceSelecionado === 3) executarAcao('fugir');
+                    else if (indiceSelecionado === 2) executarAcao('fugir');
                 }
             }
         };
@@ -63,64 +179,22 @@ export default function TelaBatalha({
         return () => window.removeEventListener('keydown', handleKeyDown);
     }, [modoMenu, processandoAcao, batalha, indiceSelecionado]);
 
-    const executarAcao = async (acao: AcaoEscolhida) => {
-        if (processandoAcao || !batalha) return;
-
-        setProcessandoAcao(true);
-        setModoMenu('texto');
-        setMensagemStatus('Processando turno...');
-
-        try {
-            const res = await mockJogarTurno(acao);
-            setBatalha(res.batalha);
-
-            const textoEventos = res.eventos
-                .map((e) => {
-                    if (e.tipo === 'ataque') return `${e.ator} usou um golpe e causou ${e.valor} de dano!`;
-                    if (e.tipo === 'cura') return `${e.ator} usou um item e recuperou ${e.valor} de HP!`;
-                    if (e.tipo === 'fuga') return `${e.ator} conseguiu escapar com segurança!`;
-                    if (e.tipo === 'fuga_falhou') return `${e.ator} tentou fugir, mas o caminho estava bloqueado!`;
-                    return '';
-                })
-                .join(' ');
-
-            setMensagemStatus(textoEventos);
-
-            if (res.batalha.situacao === 'vitoria') {
-                setTimeout(() => {
-                    alert('🎉 Vitória! Inimigo derrotado.');
-                    onFimBatalha(true);
-                }, 1800);
-            } else if (res.batalha.situacao === 'derrota') {
-                setTimeout(() => {
-                    alert('💀 Você desmaiou em combate...');
-                    onFimBatalha(false);
-                }, 1800);
-            } else if (res.batalha.situacao === 'fuga') {
-                setTimeout(() => {
-                    onFimBatalha(false);
-                }, 1200);
-            }
-        } catch (err) {
-            setMensagemStatus('Erro ao processar turno.');
-        } finally {
-            setProcessandoAcao(false);
-        }
-    };
-
     if (carregando || !batalha) {
         return (
-            <div style={{ padding: '40px', color: '#fff', textAlign: 'center', backgroundColor: '#8acc62', height: '100vh', fontFamily: 'monospace' }}>
-                <h2>Carregando dados da batalha...</h2>
+            <div style={{ padding: '40px', color: '#fff', textAlign: 'center', backgroundColor: '#3a2e26', height: '100vh', fontFamily: 'monospace', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
+                <h2>Invocando arena de batalha...</h2>
             </div>
         );
     }
-
+    
     const p = batalha.personagem;
     const i = batalha.inimigo;
     const imagemInimigo = AVATARES_COMBATE[i.codigo] || AVATARES_COMBATE.default;
-    const imagemJogador = AVATARES_COMBATE[avatarJogador] || AVATARES_COMBATE.guerreiro;
-
+    
+    // 🔍 Normaliza e busca a imagem correta do herói com base na escolha do jogador
+    const classeNormalizada = (codigoAvatar || 'guerreiro').toLowerCase() as avatar;
+    const imagemJogador = AVATARES_COMBATE[classeNormalizada] || AVATARES_COMBATE.guerreiro;
+ 
     return (
         <div
             style={{
@@ -142,8 +216,6 @@ export default function TelaBatalha({
         >
             {/* ================= TOPO: PLACA DO INIMIGO & SPRITE ================= */}
             <div style={{ display: 'flex', justifyContent: 'flex-start', alignItems: 'flex-start', width: '100%', paddingLeft: '40px', gap: '80px' }}>
-
-                {/* Placa de Status do Inimigo */}
                 <div style={{ position: 'relative', marginTop: '10px' }}>
                     <div
                         style={{
@@ -158,14 +230,16 @@ export default function TelaBatalha({
                     >
                         <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 'bold', fontSize: '16px', color: '#383838' }}>
                             <span>{i.nome.toUpperCase()}</span>
-                            <span>Nv17</span>
+                            <span style={{ color: segundosRestantes <= 5 ? '#c53030' : '#383838' }}>
+                                ⏱️ {segundosRestantes}s
+                            </span>
                         </div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '6px' }}>
                             <span style={{ fontSize: '11px', fontWeight: 'bold', color: '#b8860b', fontStyle: 'italic' }}>VIDA</span>
                             <div style={{ flex: 1, backgroundColor: '#707070', height: '9px', borderRadius: '4px', overflow: 'hidden', border: '1px solid #303030' }}>
                                 <div
                                     style={{
-                                        width: `${(i.vida_atual / i.vida_maxima) * 100}%`,
+                                        width: `${Math.max(0, Math.min(100, (i.vida_atual / i.vida_maxima) * 100))}%`,
                                         backgroundColor: '#f8e030',
                                         height: '100%',
                                         transition: 'width 0.4s ease',
@@ -177,24 +251,8 @@ export default function TelaBatalha({
                             {i.vida_atual} / {i.vida_maxima}
                         </div>
                     </div>
-                    {/* Sombra/Aba no canto direito da placa do inimigo */}
-                    <div
-                        style={{
-                            position: 'absolute',
-                            bottom: '-14px',
-                            right: '-3px',
-                            width: '330px',
-                            height: '9px',
-                            backgroundColor: '#d0d8d0',
-                            border: '2px solid #506850',
-                            borderTop: 'none',
-                            borderRadius: '0 0 8px 8px',
-                            transform: 'skewX(30deg)',
-                        }}
-                    />
                 </div>
 
-                {/* Sprite do Inimigo */}
                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', position: 'relative' }}>
                     <div style={{ position: 'absolute', bottom: '-8px', width: '200px', height: '24px', backgroundColor: 'rgba(0,0,0,0.15)', borderRadius: '50%' }} />
                     <img
@@ -207,8 +265,6 @@ export default function TelaBatalha({
 
             {/* ================= CENTRO/BAIXO: SPRITE DO JOGADOR & PLACA DE STATUS ================= */}
             <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'flex-end', width: '100%', paddingBottom: '10px', paddingRight: '40px', gap: '80px' }}>
-
-                {/* Sprite do Jogador */}
                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', position: 'relative' }}>
                     <div style={{ position: 'absolute', bottom: '-6px', width: '220px', height: '26px', backgroundColor: 'rgba(0,0,0,0.2)', borderRadius: '50%' }} />
                     <img
@@ -223,7 +279,6 @@ export default function TelaBatalha({
                     />
                 </div>
 
-                {/* Placa de Status do Jogador */}
                 <div style={{ position: 'relative', marginBottom: '10px' }}>
                     <div
                         style={{
@@ -240,7 +295,7 @@ export default function TelaBatalha({
                     >
                         <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 'bold', fontSize: '16px', color: '#383838' }}>
                             <span>{p.nome.toUpperCase()}</span>
-                            <span>Nv37</span>
+                            <span>Poções: {p.pocoes}</span>
                         </div>
 
                         {/* Barra de Vida */}
@@ -249,7 +304,7 @@ export default function TelaBatalha({
                             <div style={{ flex: 1, backgroundColor: '#707070', height: '9px', borderRadius: '4px', overflow: 'hidden', border: '1px solid #303030' }}>
                                 <div
                                     style={{
-                                        width: `${(p.vida_atual / p.vida_maxima) * 100}%`,
+                                        width: `${Math.max(0, Math.min(100, (p.vida_atual / p.vida_maxima) * 100))}%`,
                                         backgroundColor: '#58d888',
                                         height: '100%',
                                         transition: 'width 0.4s ease',
@@ -260,42 +315,7 @@ export default function TelaBatalha({
                         <div style={{ textAlign: 'right', fontSize: '12px', fontWeight: 'bold', color: '#383838', marginTop: '2px' }}>
                             {p.vida_atual} / {p.vida_maxima}
                         </div>
-
-                        {/* Barra de Mana */}
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '6px' }}>
-                            <span style={{ fontSize: '11px', fontWeight: 'bold', color: '#3868c8', fontStyle: 'italic', width: '38px' }}>MANA</span>
-                            <div style={{ flex: 1, backgroundColor: '#707070', height: '9px', borderRadius: '4px', overflow: 'hidden', border: '1px solid #303030' }}>
-                                <div
-                                    style={{
-                                        width: `${(p.mana_atual ?? 50 / (p.mana_maxima ?? 50)) * 100}%`,
-                                        backgroundColor: '#3868c8',
-                                        height: '100%',
-                                        transition: 'width 0.4s ease',
-                                    }}
-                                />
-                            </div>
-                        </div>
-                        <div style={{ textAlign: 'right', fontSize: '12px', fontWeight: 'bold', color: '#383838', marginTop: '2px' }}>
-                            {p.mana_atual ?? 50} / {p.mana_maxima ?? 50}
-                        </div>
                     </div>
-
-                    {/* Sombra/Aba no canto esquerdo da placa do jogador */}
-                    <div
-                        style={{
-                            position: 'absolute',
-                            bottom: '-14px',
-                            left: '-3px',
-                            width: '350px',
-                            height: '9px',
-                            backgroundColor: '#d0d8d0',
-                            border: '2px solid #506850',
-                            borderTop: 'none',
-                            borderRadius: '0 0 8px 8px',
-                            transform: 'skewX(-30deg)',
-                            zIndex: 2,
-                        }}
-                    />
                 </div>
             </div>
 
@@ -393,25 +413,6 @@ export default function TelaBatalha({
                                 <span>{indiceSelecionado === 1 ? '▶' : ' '}</span> POÇÃO ({p.pocoes})
                             </div>
                             <div
-                                onClick={() => setModoMenu('texto')}
-                                style={{
-                                    padding: '10px',
-                                    backgroundColor: '#f8d838',
-                                    color: '#383838',
-                                    border: '2px solid #b89810',
-                                    borderRadius: '4px',
-                                    cursor: 'pointer',
-                                    fontWeight: 'bold',
-                                    fontSize: '14px',
-                                    boxShadow: '0 2px 0 #987808',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: '6px',
-                                }}
-                            >
-                                <span>{indiceSelecionado === 2 ? '▶' : ' '}</span> BOLSA
-                            </div>
-                            <div
                                 onClick={() => executarAcao('fugir')}
                                 style={{
                                     padding: '10px',
@@ -428,7 +429,7 @@ export default function TelaBatalha({
                                     gap: '6px',
                                 }}
                             >
-                                <span>{indiceSelecionado === 3 ? '▶' : ' '}</span> FUGIR
+                                <span>{indiceSelecionado === 2 ? '▶' : ' '}</span> FUGIR
                             </div>
                         </div>
                     </div>

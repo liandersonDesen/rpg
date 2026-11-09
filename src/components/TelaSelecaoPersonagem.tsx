@@ -28,7 +28,6 @@ interface TelaSelecaoPersonagemProps {
     onSelecionarPersonagem: (personagemId: string, codigoAvatar: avatar) => void;
 }
 
-
 // Componente auxiliar para animar a sprite do personagem
 function SpritePreview({ codigo }: { codigo: avatar }) {
     const [frame, setFrame] = useState(0);
@@ -58,7 +57,7 @@ function SpritePreview({ codigo }: { codigo: avatar }) {
                 backgroundImage: `url('${spriteSrc}')`,
                 backgroundPosition: `-${frame * larguraFrame}px -${direcao * alturaFrame}px`,
                 backgroundSize: `${larguraFrame * 8}px ${alturaFrame * 4}px`,
-                transform: 'scale(2.4)', // Aumentei ligeiramente o zoom da sprite para combinar com o novo quadrado
+                transform: 'scale(2.4)',
                 imageRendering: 'pixelated',
             }}
         />
@@ -87,7 +86,15 @@ export default function TelaSelecaoPersonagem({ onSelecionarPersonagem }: TelaSe
                 api.get<Personagem[]>('/personagens'),
                 api.get<Avatar[]>('/avatares')
             ]);
-            setPersonagens(resPersonagens);
+
+            // 🔽 Ordena os personagens: Vivos primeiro (vida_atual > 0), Derrotados por último
+            const personagensOrdenados = resPersonagens.sort((a, b) => {
+                const aVivo = a.vida_atual > 0 ? 1 : 0;
+                const bVivo = b.vida_atual > 0 ? 1 : 0;
+                return bVivo - aVivo; // Se 'b' estiver vivo e 'a' morto, 'b' vem antes.
+            });
+
+            setPersonagens(personagensOrdenados);
             setAvatares(resAvatares);
             if (resAvatares.length > 0) {
                 setAvatarEscolhido(resAvatares[0].codigo);
@@ -215,38 +222,62 @@ export default function TelaSelecaoPersonagem({ onSelecionarPersonagem }: TelaSe
                             </p>
                         ) : (
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxHeight: '320px', overflowY: 'auto' }}>
-                                {personagens.map((p) => (
-                                    <div
-                                        key={p.id}
-                                        onClick={() => onSelecionarPersonagem(p.id, p.avatar as avatar)}
-                                        style={{
-                                            backgroundColor: '#110e0b',
-                                            border: '2px solid #54402a',
-                                            padding: '12px 16px',
-                                            borderRadius: '4px',
-                                            cursor: 'pointer',
-                                            display: 'flex',
-                                            justifyContent: 'space-between',
-                                            alignItems: 'center',
-                                            transition: 'border-color 0.2s',
-                                        }}
-                                        onMouseEnter={(e) => (e.currentTarget.style.borderColor = '#e6951b')}
-                                        onMouseLeave={(e) => (e.currentTarget.style.borderColor = '#54402a')}
-                                    >
-                                        <div>
-                                            <div style={{ fontWeight: 'bold', fontSize: '15px', color: '#f8b259' }}>{p.nome}</div>
-                                            <div style={{ fontSize: '11px', color: '#aaa', textTransform: 'uppercase' }}>Classe: {p.avatar} | Nível {p.nivel}</div>
-                                            <div style={{ fontSize: '12px', marginTop: '4px' }}>
-                                                <span style={{ color: '#58d888', marginRight: '10px' }}>VIDA: {p.vida_atual}/{p.vida_maxima}</span>
-                                                <span style={{ color: '#3868c8' }}>MANA: {p.mana_atual}/{p.mana_maxima}</span>
+                                {personagens.map((p) => {
+                                    const estaMorto = p.vida_atual <= 0;
+
+                                    return (
+                                        <div
+                                            key={p.id}
+                                            onClick={() => {
+                                                if (estaMorto) {
+                                                    setErro(`O herói ${p.nome} tombou em combate e não pode entrar em jogo!`);
+                                                    return;
+                                                }
+                                                setErro('');
+                                                onSelecionarPersonagem(p.id, p.avatar as avatar);
+                                            }}
+                                            style={{
+                                                backgroundColor: estaMorto ? '#1a1111' : '#110e0b',
+                                                border: `2px solid ${estaMorto ? '#882222' : '#54402a'}`,
+                                                padding: '12px 16px',
+                                                borderRadius: '4px',
+                                                cursor: estaMorto ? 'not-allowed' : 'pointer',
+                                                display: 'flex',
+                                                justifyContent: 'space-between',
+                                                alignItems: 'center',
+                                                opacity: estaMorto ? 0.65 : 1,
+                                                transition: 'border-color 0.2s',
+                                            }}
+                                            onMouseEnter={(e) => {
+                                                if (!estaMorto) e.currentTarget.style.borderColor = '#e6951b';
+                                            }}
+                                            onMouseLeave={(e) => {
+                                                if (!estaMorto) e.currentTarget.style.borderColor = '#54402a';
+                                            }}
+                                        >
+                                            <div>
+                                                <div style={{ fontWeight: 'bold', fontSize: '15px', color: estaMorto ? '#ff6666' : '#f8b259' }}>
+                                                    {p.nome} {estaMorto && '💀 (DERROTADO)'}
+                                                </div>
+                                                <div style={{ fontSize: '11px', color: '#aaa', textTransform: 'uppercase' }}>
+                                                    Classe: {p.avatar} | Nível {p.nivel}
+                                                </div>
+                                                <div style={{ fontSize: '12px', marginTop: '4px' }}>
+                                                    <span style={{ color: estaMorto ? '#ff4444' : '#58d888', marginRight: '10px' }}>
+                                                        VIDA: {p.vida_atual}/{p.vida_maxima}
+                                                    </span>
+                                                    <span style={{ color: '#3868c8' }}>
+                                                        MANA: {p.mana_atual}/{p.mana_maxima}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                            {/* Quadrado maior à direita */}
+                                            <div style={{ width: '64px', height: '64px', display: 'flex', justifyContent: 'center', alignItems: 'center', background: '#1c1814', borderRadius: '6px', border: '2px solid #8b6b43', overflow: 'hidden' }}>
+                                                <SpritePreview codigo={p.avatar as avatar} />
                                             </div>
                                         </div>
-                                        {/* Quadrado maior à direita */}
-                                        <div style={{ width: '64px', height: '64px', display: 'flex', justifyContent: 'center', alignItems: 'center', background: '#1c1814', borderRadius: '6px', border: '2px solid #8b6b43', overflow: 'hidden' }}>
-                                            <SpritePreview codigo={p.avatar as avatar} />
-                                        </div>
-                                    </div>
-                                ))}
+                                    );
+                                })}
                             </div>
                         )}
                     </div>

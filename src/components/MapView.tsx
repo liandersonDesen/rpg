@@ -7,17 +7,8 @@ import MenuLateral from './MenuLateral';
 import type { avatar } from '../types/avatar';
 import { SPRITES_AVATARES } from '../constants/spritesAvatares';
 import { api } from '../services/api.service';
-
-interface Gatilho {
-  xMin: number;
-  xMax: number;
-  yMin: number;
-  yMax: number;
-  tipo: 'luta' | 'historia' | 'proxima_fase' | 'fase_anterior';
-  mensagem?: string;
-  idDialogo?: string;
-  inimigo?: string;
-}
+import PainelStatusHUD from './PainelStatusHUD';
+import { niveis, type Gatilho } from '../constants/niveis';
 
 interface PersonagemDados {
   id: string;
@@ -29,72 +20,6 @@ interface PersonagemDados {
   mana_atual: number;
   mana_maxima: number;
 }
-
-const niveis: Record<number, {
-  nome: string;
-  imagemFundo: string;
-  larguraCenario: number;
-  alturaCenario: number;
-  posicaoInicial: { x: number; y: number };
-  caminhosPermitidos: Array<{ xMin: number; xMax: number; yMin: number; yMax: number }>;
-  gatilhos: Gatilho[];
-}> = {
-  1: {
-    nome: "Fase 1 - Floresta dos Sussurros",
-    imagemFundo: "/mapas/fase1_floresta.png",
-    larguraCenario: 1024,
-    alturaCenario: 1024,
-    posicaoInicial: { x: 50, y: 380 },
-    caminhosPermitidos: [
-      { xMin: 45, xMax: 320, yMin: 394, yMax: 404 },
-      { xMin: 115, xMax: 125, yMin: 250, yMax: 775 },
-      { xMin: 312, xMax: 320, yMin: 402, yMax: 557 },
-      { xMin: 115, xMax: 970, yMin: 240, yMax: 250 },
-      { xMin: 118, xMax: 839, yMin: 545, yMax: 557 },
-      { xMin: 588, xMax: 596, yMin: 246, yMax: 775 },
-      { xMin: 121, xMax: 950, yMin: 766, yMax: 779 },
-      { xMin: 964, xMax: 977, yMin: 246, yMax: 495 },
-      { xMin: 978, xMax: 995, yMin: 493, yMax: 636 },
-      { xMin: 834, xMax: 1002, yMin: 634, yMax: 644 },
-      { xMin: 827, xMax: 844, yMin: 547, yMax: 651 },
-    ],
-    gatilhos: [
-      { xMin: 286, xMax: 371, yMin: 236, yMax: 248, tipo: 'luta', inimigo: 'lobo' },
-      { xMin: 292, xMax: 295, yMin: 398, yMax: 399, tipo: 'historia', idDialogo: 'conversa_elfa' },
-      { xMin: 700, xMax: 750, yMin: 540, yMax: 560, tipo: 'historia', idDialogo: 'conversa_anao' },
-      { xMin: 969, xMax: 1020, yMin: 434, yMax: 506, tipo: 'proxima_fase' },
-    ],
-  },
-  2: {
-    nome: "Fase 2 - Reino do Inverno Sombrio",
-    imagemFundo: "/mapas/fase2_inverno.png",
-    larguraCenario: 1024,
-    alturaCenario: 1024,
-    posicaoInicial: { x: 160, y: 500 },
-    caminhosPermitidos: [
-      { xMin: 164, xMax: 210, yMin: 514, yMax: 532 },
-    ],
-    gatilhos: [
-      { xMin: 52, xMax: 174, yMin: 511, yMax: 546, tipo: 'fase_anterior' },
-      { xMin: 700, xMax: 750, yMin: 120, yMax: 140, tipo: 'historia', mensagem: 'Você encontrou uma antiga inscrição na neve...' },
-      { xMin: 900, xMax: 950, yMin: 120, yMax: 140, tipo: 'proxima_fase' },
-    ],
-  },
-  3: {
-    nome: "Fase 3 - Terras Magmáticas",
-    imagemFundo: "/mapas/fase3_magmaticas.png",
-    larguraCenario: 1024,
-    alturaCenario: 1024,
-    posicaoInicial: { x: 80, y: 500 },
-    caminhosPermitidos: [
-      { xMin: 60, xMax: 950, yMin: 500, yMax: 520 },
-    ],
-    gatilhos: [
-      { xMin: 50, xMax: 80, yMin: 500, yMax: 520, tipo: 'fase_anterior' },
-      { xMin: 850, xMax: 900, yMin: 500, yMax: 520, tipo: 'luta', mensagem: 'O Dragão das Chamas bloqueia o fim da fase!' },
-    ],
-  },
-};
 
 function estaNoCaminho(
   x: number,
@@ -112,19 +37,24 @@ function estaNoCaminho(
 
 interface MapViewProps {
   personagemId: string;
-  codigoAvatar?: avatar;
-  onLogout?: () => void;
+  codigoAvatar: avatar;
+  onLogout: () => void;
+  onHeroMorto: () => void;
 }
 
-export default function MapView({ personagemId, codigoAvatar = 'guerreiro', onLogout }: MapViewProps) {
+export default function MapView({ personagemId, codigoAvatar = 'guerreiro', onLogout, onHeroMorto }: MapViewProps) {
   const [nivelAtual, setNivelAtual] = useState<number>(1);
   const dadosNivel = niveis[nivelAtual];
 
   const [personagem, setPersonagem] = useState<PersonagemDados | null>(null);
   const [carregandoPersonagem, setCarregandoPersonagem] = useState<boolean>(true);
 
+  const [inimigosDisponiveis, setInimigosDisponiveis] = useState<string[]>([]);
+
   const [historicoPosicoes, setHistoricoPosicoes] = useState<Record<number, { x: number; y: number }>>({});
   const [gatilhosConcluidosPorFase, setGatilhosConcluidosPorFase] = useState<Record<number, number[]>>({});
+
+  const [portalIgnorado, setPortalIgnorado] = useState<{ nivelOrigem: number; tipo: string } | null>(null);
 
   const [sequenciaFalas, setSequenciaFalas] = useState<Fala[]>([]);
   const [indiceFala, setIndiceFala] = useState(0);
@@ -140,7 +70,6 @@ export default function MapView({ personagemId, codigoAvatar = 'guerreiro', onLo
   const [frame, setFrame] = useState(0);
   const [aAndar, setAAndar] = useState(false);
 
-  // 🛠️ MODO DESENVOLVEDOR (VALIDADO VIA SESSION STORAGE)
   const [modoDevAutorizado, setModoDevAutorizado] = useState(false);
   const [mostrarModalDev, setMostrarModalDev] = useState(false);
   const [senhaInput, setSenhaInput] = useState('');
@@ -161,14 +90,34 @@ export default function MapView({ personagemId, codigoAvatar = 'guerreiro', onLo
   const alturaFrame = 32;
   const fatorZoom = 3.5;
 
-  // 🔍 Carrega dados do personagem e checa autorização Dev em sessionStorage
+useEffect(() => {
+    if (portalIgnorado) {
+      const posInicial = niveis[nivelAtual].posicaoInicial;
+      const distancia = Math.hypot(pos.x - posInicial.x, pos.y - posInicial.y);
+      
+      // Se o herói andou mais de 40 pixels para longe do ponto de chegada, o portal volta a funcionar
+      if (distancia > 40) {
+        setPortalIgnorado(null);
+      }
+    }
+  }, [pos, portalIgnorado, nivelAtual]);
+
+  // 🔍 Carrega dados do personagem e o catálogo de inimigos do GET /inimigos
   useEffect(() => {
-    const carregarPersonagemAPI = async () => {
+    const carregarDadosAPI = async () => {
       try {
-        const dados = await api.get<PersonagemDados>(`/personagens/${personagemId}`);
-        setPersonagem(dados);
+        const [dadosPersonagem, dadosInimigos] = await Promise.all([
+          api.get<PersonagemDados>(`/personagens/${personagemId}`),
+          api.get<Array<{ codigo: string }>>('/inimigos')
+        ]);
+
+        setPersonagem(dadosPersonagem);
+
+        if (dadosInimigos && dadosInimigos.length > 0) {
+          setInimigosDisponiveis(dadosInimigos.map(i => i.codigo));
+        }
       } catch (err) {
-        console.error('Erro ao carregar dados do personagem:', err);
+        console.error('Erro ao carregar dados iniciais da API:', err);
       } finally {
         setCarregandoPersonagem(false);
       }
@@ -179,8 +128,14 @@ export default function MapView({ personagemId, codigoAvatar = 'guerreiro', onLo
       setModoDevAutorizado(true);
     }
 
-    carregarPersonagemAPI();
+    carregarDadosAPI();
   }, [personagemId]);
+
+  const sortearInimigoAleatorio = useCallback((): string => {
+    const lista = inimigosDisponiveis.length > 0 ? inimigosDisponiveis : ['lobo', 'goblin', 'esqueleto'];
+    const indice = Math.floor(Math.random() * lista.length);
+    return lista[indice];
+  }, [inimigosDisponiveis]);
 
   const classeAtiva = (personagem?.avatar || codigoAvatar).toLowerCase() as avatar;
   const classeNormalizada = (classeAtiva in SPRITES_AVATARES ? classeAtiva : 'guerreiro') as avatar;
@@ -213,6 +168,9 @@ export default function MapView({ personagemId, codigoAvatar = 'guerreiro', onLo
     setPrimeiroClique(null);
     setMouseAtual(null);
     setUltimoGatilhoAtivado(null);
+    teclasRef.current = {};
+    setAAndar(false);
+    setFrame(0);
   }, [nivelAtual, historicoPosicoes]);
 
   // ⌨️ CONTROLE DE TECLAS DE ATALHO E MOVIMENTAÇÃO (WASD + SETAS)
@@ -234,7 +192,6 @@ export default function MapView({ personagemId, codigoAvatar = 'guerreiro', onLo
 
       const keyLower = e.key.toLowerCase();
 
-      // 🔑 ATALHOS RÁPIDOS SE AUTORIZADO NO MODO DEV
       if (modoDevAutorizado) {
         if (keyLower === 'c') {
           setMostrarDebug(prev => !prev);
@@ -314,6 +271,13 @@ export default function MapView({ personagemId, codigoAvatar = 'guerreiro', onLo
           const gatilhoAtivado = indiceGatilhoAtivado !== -1 ? dadosNivel.gatilhos[indiceGatilhoAtivado] : undefined;
 
           if (gatilhoAtivado) {
+            // 🛡️ Se for um portal e estivermos ignorando ele devido ao spawn recente, não faz nada
+            const ehPortal = gatilhoAtivado.tipo === 'proxima_fase' || gatilhoAtivado.tipo === 'fase_anterior';
+            if (ehPortal && portalIgnorado && portalIgnorado.nivelOrigem === nivelAtual && portalIgnorado.tipo === gatilhoAtivado.tipo) {
+              setFrame((prev) => (prev + 1) % 8);
+              return { x: finalX, y: finalY };
+            }
+
             if (ultimoGatilhoAtivado === gatilhoAtivado) {
               setFrame((prev) => (prev + 1) % 8);
               return { x: finalX, y: finalY };
@@ -321,7 +285,11 @@ export default function MapView({ personagemId, codigoAvatar = 'guerreiro', onLo
 
             if (gatilhoAtivado.tipo === 'luta') {
               setUltimoGatilhoAtivado(gatilhoAtivado);
-              setInimigoAtual(gatilhoAtivado.inimigo || 'lobo');
+              
+              // 🎲 Sorteia aleatoriamente ou pega o inimigo específico do gatilho se houver
+              const inimigoSorteado = gatilhoAtivado.inimigo || sortearInimigoAleatorio();
+              
+              setInimigoAtual(inimigoSorteado);
               setIndiceGatilhoAtual(indiceGatilhoAtivado);
               setEmBatalha(true);
               return prevPos;
@@ -373,7 +341,7 @@ export default function MapView({ personagemId, codigoAvatar = 'guerreiro', onLo
     }, 50);
 
     return () => clearInterval(intervalo);
-  }, [direcao, nivelAtual, sequenciaFalas.length, emBatalha, mostrarModalDev, gatilhosConcluidosPorFase, carregandoDialogo, ultimoGatilhoAtivado, dadosNivel.gatilhos, personagem, classeAtiva]);
+  }, [direcao, nivelAtual, sequenciaFalas.length, emBatalha, mostrarModalDev, gatilhosConcluidosPorFase, carregandoDialogo, ultimoGatilhoAtivado, dadosNivel.gatilhos, personagem, classeAtiva, sortearInimigoAleatorio, portalIgnorado]);
 
   const escalaDebug = Math.min(
     (tamanhoJanela.largura * 0.95) / dadosNivel.larguraCenario,
@@ -515,6 +483,13 @@ export default function MapView({ personagemId, codigoAvatar = 'guerreiro', onLo
         boxSizing: 'border-box'
       }}
     >
+      {/* 📊 Painel de Status HUD fixo no canto superior esquerdo */}
+      <PainelStatusHUD
+        personagemId={personagemId}
+        codigoAvatar={codigoAvatar}
+        emDialogo={sequenciaFalas.length > 0}
+      />
+      
       <MenuLateral onLogout={() => {
         if (onLogout) {
           onLogout();
@@ -840,17 +815,29 @@ export default function MapView({ personagemId, codigoAvatar = 'guerreiro', onLo
         <TelaBatalha
           personagemId={personagemId}
           codigoInimigo={inimigoAtual}
-          onFimBatalha={(vitoria) => {
+          codigoAvatar={personagem?.avatar as avatar || codigoAvatar}
+          onFimBatalha={(desfecho: 'vitoria' | 'derrota' | 'fuga') => {
             setEmBatalha(false);
-            if (vitoria && indiceGatilhoAtual !== null) {
-              setGatilhosConcluidosPorFase((prev) => {
-                const concluidosAtuais = prev[nivelAtual] || [];
-                return {
-                  ...prev,
-                  [nivelAtual]: [...concluidosAtuais, indiceGatilhoAtual]
-                };
-              });
+
+            if (desfecho === 'vitoria') {
+              // 🏆 VITÓRIA: Remove o gatilho para o monstro não reaparecer
+              if (indiceGatilhoAtual !== null) {
+                setGatilhosConcluidosPorFase((prev) => {
+                  const concluidosAtuais = prev[nivelAtual] || [];
+                  return {
+                    ...prev,
+                    [nivelAtual]: [...concluidosAtuais, indiceGatilhoAtual]
+                  };
+                });
+              }
+            } else if (desfecho === 'derrota') {
+              // 💀 DERROTA: O herói tombou (redireciona para seleção)
+                onHeroMorto();
+              
+            } else if (desfecho === 'fuga') {
+
             }
+
             setIndiceGatilhoAtual(null);
           }}
         />

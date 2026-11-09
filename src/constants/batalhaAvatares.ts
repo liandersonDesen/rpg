@@ -2,13 +2,14 @@
 export const AVATARES_COMBATE: Record<string, string> = {
   // Personagens/Classes do jogador
   guerreiro: '/avatar/batalha/personagens/guerreiro.png',
-  mago: 'https://placehold.co/200x200/8e44ad/ffffff?text=Mago',
-  ladino: 'https://placehold.co/200x200/27ae60/ffffff?text=Ladino',
+  mago: '/avatar/batalha/personagens/mago.png',
+  ladino: '/avatar/batalha/personagens/ladino.png',
 
   // Inimigos do catálogo
   lobo: '/avatar/batalha/inimigo/lobo.png',
-  anao: 'https://placehold.co/200x200/d35400/ffffff?text=Anão+Selvagem',
-  
+  goblin: '/avatar/batalha/inimigo/goblin.png',
+  esqueleto: '/avatar/batalha/inimigo/esqueleto.png',
+
   // Imagem padrão de fallback caso não encontre o código
   default: 'https://placehold.co/200x200/7f8c8d/ffffff?text=Inimigo',
 };
