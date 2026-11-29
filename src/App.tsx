@@ -8,6 +8,7 @@ import type { avatar } from './types/avatar';
 import type { ToastMessage } from './components/Toast';
 import Toast from './components/Toast';
 import { api } from './services/api.service';
+import { TelaMobileDownload, BotaoFlutuanteAndroid } from './components/AndroidDownload';
 
 const FRASES_CARREGAMENTO = [
   "Limpando a ferrugem das armaduras...",
@@ -23,6 +24,12 @@ const FRASES_CARREGAMENTO = [
 ];
 
 export default function App() {
+  // 📱 Intercepta celular logo no início (antes de chamar a API ou iniciar Hooks)
+  const isMobile = /Android|iPad|iPhone|iPod/i.test(navigator.userAgent);
+  if (isMobile) {
+    return <TelaMobileDownload isAndroid={/Android/i.test(navigator.userAgent)} />;
+  }
+
   const codigo = sessionStorage.getItem('codigo_avatar') || 'guerreiro';
   if (!['guerreiro', 'mago', 'ladino'].includes(codigo)) {
     sessionStorage.setItem('codigo_avatar', 'guerreiro');
@@ -39,7 +46,7 @@ export default function App() {
   const [apiOnline, setApiOnline] = useState<boolean>(false);
   const [fraseIndex, setFraseIndex] = useState<number>(0);
 
-  const MAX_TENTATIVAS = 15; // Número máximo de tentativas antes de desistir
+  const MAX_TENTATIVAS = 15;
 
   // Troca as frases temáticas enquanto tenta conectar
   useEffect(() => {
@@ -55,7 +62,6 @@ export default function App() {
   // Função inteligente que tenta conectar várias vezes em loop
   const verificarServidorComRetentativa = async () => {
     setChecandoApi(true);
-    
 
     for (let tentativa = 1; tentativa <= MAX_TENTATIVAS; tentativa++) {
       const estaNoAr = await api.checkStatus();
@@ -66,13 +72,11 @@ export default function App() {
         return;
       }
 
-      // Se falhou e ainda não chegou no limite, aguarda 1.5 segundos antes da próxima chamada
       if (tentativa < MAX_TENTATIVAS) {
         await new Promise((resolve) => setTimeout(resolve, 1500));
       }
     }
 
-    // Se esgotou todas as tentativas e não conectou
     setApiOnline(false);
     setChecandoApi(false);
   };
@@ -114,7 +118,7 @@ export default function App() {
     return () => window.removeEventListener('sessao_expirada', handleSessaoExpirada);
   }, []);
 
-  // 1️⃣ TELA DE TENTATIVA DE CONEXÃO (Com spinner e contador opcional)
+  // 1️⃣ TELA DE TENTATIVA DE CONEXÃO
   if (checandoApi) {
     return (
       <div style={{
@@ -138,7 +142,6 @@ export default function App() {
           ⚔️ CINZAS DE ELDRHAVEN
         </h2>
 
-        {/* Bolinha Girando */}
         <div style={{
           width: '50px',
           height: '50px',
@@ -150,12 +153,10 @@ export default function App() {
           boxShadow: '0 0 15px rgba(230, 149, 27, 0.4)'
         }} />
 
-
-        {/* Frase dinâmica */}
-        <p style={{ 
-          color: '#e6dfd5', 
-          fontSize: '14px', 
-          fontStyle: 'italic', 
+        <p style={{
+          color: '#e6dfd5',
+          fontSize: '14px',
+          fontStyle: 'italic',
           maxWidth: '400px',
           minHeight: '40px',
           letterSpacing: '1px',
@@ -222,7 +223,7 @@ export default function App() {
               boxShadow: '0 4px 0 #783804'
             }}
           >
-             TENTAR NOVAMENTE
+            TENTAR NOVAMENTE
           </button>
         </div>
       </div>
@@ -233,6 +234,8 @@ export default function App() {
   return (
     <>
       <Toast toasts={toasts} onRemove={removerToast} />
+
+      {!token && <BotaoFlutuanteAndroid />}
 
       {!token ? (
         telaAuth === 'cadastro' ? (
